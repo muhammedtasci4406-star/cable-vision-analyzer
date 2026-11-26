@@ -1,0 +1,131 @@
+"""Ana pencere uçtan uca akış (ekransız Qt, sahte kamera)."""
+
+import json
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from camera.camera_worker import CameraController
+from camera.fake_capture import FakeCameraFactory, FakeDevice
+from config import DEFAULT_CONFIG, CameraConfig, PathsConfig
+from core.image_io import load_image
+from interface.camera_widget import bgr_to_qimage
+from interface.main_window import MainWindow, UiState
+
+CAM_CFG = CameraConfig(backends=("FAKE",), max_probe_index=3, disconnect_fail_threshold=5,
+                       disconnect_timeout_s=2.0)
+
+
+@pytest.fixture
+def window(qtbot, tmp_path):
+    factory = FakeCameraFactory({0: FakeDevice()})
+    cfg = replace(
+        DEFAULT_CONFIG,
+        camera=CAM_CFG,
+        paths=PathsConfig(results_dir=tmp_path, captures_dir=tmp_path / "Yakalamalar_çğş",
+                          logs_dir=tmp_path / "logs"),
+    )
+    ctrl = CameraController(CAM_CFG, factory, grab_interval_ms=10)
+    ctrl.start()
+    win = MainWindow(ctrl, cfg)
+    qtbot.addWidget(win)
+    win.show()
+    yield win, factory
+    ctrl.shutdown(3000)
+
+
+def _scan_and_open(qtbot, win):
+    win.on_scan()
+    qtbot.waitUntil(lambda: win.camera_combo.count() == 1 and win.state == UiState.IDLE, timeout=3000)
+    win.resolution_combo.setCurrentIndex(1)  # 1280×720
+    win.open_button.click()
+    qtbot.waitUntil(lambda: win.state == UiState.OPEN, timeout=3000)
+    qtbot.waitUntil(lambda: win.live_view.frames_shown >= 3, timeout=3000)
+
+
+def test_initial_state_buttons(window):
+    win, _ = window
+    assert not win.open_button.isEnabled()
+    assert not win.capture_button.isEnabled()
+    assert not win.save_button.isEnabled()
+    assert win.scan_button.isEnabled()
+
+
+def test_full_flow_scan_open_live_capture_save_close(qtbot, window):
+    win, _ = window
+    _scan_and_open(qtbot, win)
+    assert win.live_view.image_size == (1280, 720)
+    assert not win.open_button.isEnabled() and win.close_button.isEnabled()
+    # özellik tablosu dolu
+    names = [win.props_table.item(r, 0).text() for r in range(win.props_table.rowCount())]
+    assert "Görüntü formatı (FOURCC)" in names and "Otomatik odak" in names
+
+    win.capture_button.click()
+    qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
+    assert win.save_button.isEnabled()
+    path = win.on_save()
+    assert path is not None and path.exists()
+    assert path.name in win.capture_info.text()
+    assert np.array_equal(load_image(path, unchanged=True), win.captured_frame)
+    meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert meta["width"] == 1280 and meta["camera"]["camera_id"] == "FAKE:0"
+    assert "Kalibrasyon uygulanmamıştır" in meta["note"]
+
+    win.close_button.click()
+    qtbot.waitUntil(lambda: win.state == UiState.IDLE, timeout=3000)
+    assert win.live_view.image_size is None
+    assert win.save_button.isEnabled()  # yakalanmış kare kapanınca da kaydedilebilir
+
+
+def test_disconnect_shows_banner_and_allows_reopen(qtbot, window):
+    win, factory = window
+    _scan_and_open(qtbot, win)
+    factory.unplug(0)
+    qtbot.waitUntil(lambda: win.state == UiState.DISCONNECTED, timeout=4000)
+    assert win.banner.isVisible() and "bağlantısı kesildi" in win.banner.text()
+    assert not win.capture_button.isEnabled()
+    assert win.open_button.isEnabled()
+    factory.replug(0)
+    win.open_button.click()
+    qtbot.waitUntil(lambda: win.state == UiState.OPEN, timeout=3000)
+    assert not win.banner.isVisible()
+
+
+def test_no_camera_found_shows_warning(qtbot, tmp_path):
+    ctrl = CameraController(CAM_CFG, FakeCameraFactory({}), grab_interval_ms=10)
+    ctrl.start()
+    try:
+        win = MainWindow(ctrl, DEFAULT_CONFIG)
+        qtbot.addWidget(win)
+        win.on_scan()
+        qtbot.waitUntil(lambda: win.state == UiState.IDLE, timeout=3000)
+        assert win.camera_combo.count() == 0
+        assert "Kamera bulunamadı" in win.banner.text()
+        assert not win.open_button.isEnabled()
+    finally:
+        ctrl.shutdown(3000)
+
+
+def test_save_without_capture_reports_error(window):
+    win, _ = window
+    assert win.on_save() is None
+    assert "yakalanmış görüntü yok" in win.banner.text()
+
+
+@pytest.mark.parametrize("shape", [(10, 20, 3), (10, 20), (10, 20, 4)])
+def test_bgr_to_qimage_dimensions(qapp, shape):
+    img = bgr_to_qimage(np.zeros(shape, np.uint8))
+    assert (img.width(), img.height()) == (20, 10)
+
+
+def test_bgr_to_qimage_converts_channel_order(qapp):
+    frame = np.zeros((2, 2, 3), np.uint8)
+    frame[:, :, 0] = 255  # BGR'de mavi
+    c = bgr_to_qimage(frame).pixelColor(0, 0)
+    assert (c.red(), c.green(), c.blue()) == (0, 0, 255)
+
+
+def test_bgr_to_qimage_rejects_bad_input(qapp):
+    with pytest.raises(ValueError):
+        bgr_to_qimage(np.zeros((2, 2), np.float32))

@@ -1,0 +1,80 @@
+"""Varsayılan uygulama ayarları ve yollar.
+
+Kamera modeli henüz bilinmediği için hiçbir kamera özelliği sabit kodlanmaz;
+buradaki değerler yalnızca *istenen* başlangıç ayarlarıdır. Gerçek değerler
+bağlantı sırasında kameradan okunur.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SOFTWARE_NAME = "Cable Vision Analyzer"
+SOFTWARE_VERSION = "0.1.0-faz1"
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+
+
+def default_backends() -> tuple[str, ...]:
+    """Platforma göre denenecek OpenCV arka uçları (öncelik sırasıyla)."""
+    if sys.platform.startswith("win"):
+        # DirectShow: ayar (odak/pozlama) desteği genelde daha iyi, açılışı hızlı.
+        # MSMF: Windows varsayılanı; bazı kameralarda yüksek çözünürlükte daha kararlı.
+        return ("DSHOW", "MSMF")
+    if sys.platform.startswith("linux"):
+        return ("V4L2",)
+    return ("ANY",)
+
+
+@dataclass(frozen=True)
+class CameraConfig:
+    preferred_width: int = 1920
+    preferred_height: int = 1080
+    # Kamera taramasında denenecek en yüksek indeks (0..max_probe_index-1)
+    max_probe_index: int = 5
+    backends: tuple[str, ...] = field(default_factory=default_backends)
+    # Bu kadar ardışık okuma hatasında bağlantı kopmuş kabul edilir
+    disconnect_fail_threshold: int = 15
+    # Kare gelmeden bu süre (s) geçerse bağlantı kopmuş kabul edilir
+    disconnect_timeout_s: float = 3.0
+    # Önizleme için GUI'ye gönderilecek en yüksek kare hızı
+    preview_max_fps: float = 30.0
+    # Desteklenen çözünürlüklerin tespiti için denenen adaylar
+    candidate_resolutions: tuple[tuple[int, int], ...] = (
+        (640, 480),
+        (800, 600),
+        (1024, 768),
+        (1280, 720),
+        (1280, 960),
+        (1600, 1200),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+    )
+
+
+@dataclass(frozen=True)
+class MeasurementRangeConfig:
+    """Şartname SORU-2: başlangıç tasarım aralığı, kesin ürün sınırı değildir."""
+
+    min_diameter_mm: float = 2.0
+    max_diameter_mm: float = 30.0
+
+
+@dataclass(frozen=True)
+class PathsConfig:
+    results_dir: Path = PROJECT_ROOT / "results"
+    captures_dir: Path = PROJECT_ROOT / "results" / "captures"
+    logs_dir: Path = PROJECT_ROOT / "logs"
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    camera: CameraConfig = field(default_factory=CameraConfig)
+    measurement_range: MeasurementRangeConfig = field(default_factory=MeasurementRangeConfig)
+    paths: PathsConfig = field(default_factory=PathsConfig)
+
+
+DEFAULT_CONFIG = AppConfig()

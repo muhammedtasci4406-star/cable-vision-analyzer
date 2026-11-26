@@ -1,0 +1,56 @@
+# Cable Vision Analyzer
+
+USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
+sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
+
+**Mevcut durum: Faz 1 — kamera prototipi.** Kalibrasyon ve ölçüm henüz yok;
+bu sürüm hiçbir mm değeri üretmez.
+
+## Kurulum (Windows 10/11, Python 3.12)
+
+```bat
+cd CABLE_VISION_ANALYZER
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+```
+
+## Çalıştırma
+
+```bat
+python main.py                 :: gerçek kamera
+python main.py --fake-camera   :: kamerasız deneme (sentetik görüntü)
+```
+
+Arayüz: **Kameraları Tara → Kamera ve çözünürlük seç → Kamerayı Aç →
+Görüntü Yakala → PNG Kaydet.** PNG'ler varsayılan olarak `results/captures/`
+klasörüne, yanında kamera ayarlarını içeren `.json` dosyasıyla kaydedilir.
+
+## Testler
+
+```bat
+pytest                                     :: birim + entegrasyon (kamera gerekmez)
+```
+
+### Donanım testi (gerçek kamera)
+
+```bat
+python -m tools.camera_probe               :: results\kamera_raporu.json üretir
+pytest tests\hardware --run-hardware -s
+pytest tests\hardware --run-hardware -s --camera-index 0 --camera-backend MSMF
+pytest tests\hardware --run-hardware -s --manual -k unplug   :: USB çıkarma testi
+```
+
+Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
+
+## Belgeler
+
+* `docs/FAZ0_KAPANIS_RAPORU.md` — karar analizi, çelişki/eksik listesi, mimari, paketler, Faz 1 sonuçları
+* `docs/TEST_PLANI.md` — faz bazlı test planı
+* `PROJE_GEREKSINIMLERI.md` — ilk gereksinim taslağı (şartname v1.0 kararları önceliklidir)
+
+## Test edilen sürümler
+
+Geliştirme ortamı (Linux, kamerasız): Python 3.13.18, opencv-python-headless 5.1.0,
+numpy 2.5.3, PyQt5 5.15.11, pytest 9.1.1, pytest-qt 4.5.0. Windows + Python 3.12
+üzerinde henüz test edilmedi.

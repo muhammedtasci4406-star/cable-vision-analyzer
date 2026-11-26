@@ -1,0 +1,5 @@
+# Yalnızca makine öğrenmesi fazında (Faz 7) ve yeterli etiketli veri olursa kurulacak.
+# Şu an hiçbir modül bu paketleri içe aktarmaz.
+# torch
+# torchvision
+# scikit-learn   # SVM / Random Forest (Faz 7, aşama 2)
