@@ -590,7 +590,7 @@ class MainWindow(QMainWindow):
         live = dict((self.captured_metadata or {}).get("live_analysis") or (
             self.last_result.as_dict() if self.last_result is not None else {}))
         if self.analysis_panel.results:
-            live["analyses"] = dict(self.analysis_panel.results)
+            live["analyses"] = {k: dict(v) for k, v in self.analysis_panel.results.items()}
         sample = self.workspace.sample(self.project_panel.active_sample) or {}
         code = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sample.get("code", "numune"))
         path = None
@@ -602,6 +602,14 @@ class MainWindow(QMainWindow):
         except ImageSaveError as exc:
             self.log_event(f"Ölçüm görüntüsü kaydedilemedi: {exc.message_tr}")
             path = None
+        if path is not None:
+            for kind, ov in self.analysis_panel.overlays.items():   # analiz çizimleri (rapor için)
+                if kind in live.get("analyses", {}):
+                    try:
+                        p = save_png(path.with_name(f"{path.stem}_{kind}.png"), ov)
+                        live["analyses"][kind]["overlay_path"] = str(p)
+                    except ImageSaveError as exc:
+                        self.log_event(f"Analiz çizimi kaydedilemedi: {exc.message_tr}")
         mid = self.workspace.add_measurement(session_id, live, self.captured_catalog_check,
                                              str(path) if path else None)
         self.last_measurement_id = mid

@@ -1,7 +1,8 @@
 # Çekirdek bağımlılıklar — yalnızca şu an kullanılan paketler (şartname kural 9).
 # Sonraki fazlarda eklenecekler: scipy, scikit-image (Faz 3–6), matplotlib (Faz 8),
-# reportlab (Faz 9). Test edilen sürümler README.md'de yazılıdır.
+# Test edilen sürümler README.md'de yazılıdır.
 opencv-python-headless>=4.10,<6     # GUI'siz OpenCV: Qt eklenti çakışmasını önler
 numpy>=1.26,<3
 PyQt5>=5.15.10,<5.16
 openpyxl>=3.1        # katalog Excel içe/dışa aktarma
+reportlab>=4.0       # PDF rapor (DejaVu Sans yazı tipi reports/fonts içinde gömülü)

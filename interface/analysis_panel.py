@@ -32,6 +32,7 @@ class AnalysisPanel(QWidget):
         self.catalog_provider: Callable[[], object] = lambda: None
         self.expected_cores_provider: Callable[[], int | None] = lambda: None
         self.results: dict[str, dict] = {}
+        self.overlays: dict[str, np.ndarray] = {}    # kayıtta PNG olarak saklanır (rapor için)
         self.last_winding = None
         self.last_section = None
         self.last_print = None
@@ -104,6 +105,7 @@ class AnalysisPanel(QWidget):
     def reset(self) -> None:
         """Yeni kare yakalandı: önceki analiz sonuçları bu kareye ait değildir."""
         self.results.clear()
+        self.overlays.clear()
         self.last_winding = None
         self.last_section = None
         self.last_print = None
@@ -130,12 +132,13 @@ class AnalysisPanel(QWidget):
         k, sid = self.scale_provider("SIDE")
         res = analyze_winding(frame, mm_per_px=k, scale_id=sid)
         self.last_winding = res
-        self.results["winding"] = res.as_dict()
+        self.results["winding"] = dict(res.as_dict(), summary_tr=res.summary_tr())
         lines = [res.summary_tr()]
         lines += [f"Uyarı: {w}" for w in res.warnings]
         lines.append(f"Süre: {res.processing_ms:.0f} ms")
         self.winding_label.setText("\n".join(lines))
-        self.overlay_ready.emit(draw_winding_overlay(frame, res), "Sargı analizi: " + res.label_tr)
+        self.overlays["winding"] = draw_winding_overlay(frame, res)
+        self.overlay_ready.emit(self.overlays["winding"], "Sargı analizi: " + res.label_tr)
         self.log.emit("Sargı analizi: " + res.summary_tr().replace("\n", " | "))
         return res
 
@@ -146,11 +149,11 @@ class AnalysisPanel(QWidget):
         res = analyze_cross_section(frame, mm_per_px=k, scale_id=sid, catalog=self.catalog_provider(),
                                     expected_cores=self.expected_cores_provider())
         self.last_section = res
-        self.results["section"] = res.as_dict()
+        self.results["section"] = dict(res.as_dict(), summary_tr=res.summary_tr())
         lines = [res.summary_tr()] + [f"Uyarı: {w}" for w in res.warnings] + [f"Süre: {res.processing_ms:.0f} ms"]
         self.section_label.setText("\n".join(lines))
-        self.overlay_ready.emit(draw_cross_section_overlay(frame, res),
-                                f"Uç kesit analizi: {res.n_cores or 0} damar")
+        self.overlays["section"] = draw_cross_section_overlay(frame, res)
+        self.overlay_ready.emit(self.overlays["section"], f"Uç kesit analizi: {res.n_cores or 0} damar")
         self.log.emit("Uç kesit analizi: " + res.summary_tr().replace("\n", " | "))
         return res
 
@@ -163,7 +166,7 @@ class AnalysisPanel(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         self.last_print = res
-        self.results["print"] = res.as_dict()
+        self.results["print"] = dict(res.as_dict(), summary_tr=res.summary_tr())
         lines = [res.summary_tr()] + [f"Not: {n}" for n in res.info.notes] + [f"Uyarı: {w}" for w in res.warnings]
         if res.engine:
             lines.append(f"Motor: {res.engine}" + (f", motor skoru {res.confidence:.2f} (olasılık değil)"

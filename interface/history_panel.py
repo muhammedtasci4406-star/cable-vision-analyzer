@@ -1,4 +1,4 @@
-"""Ölçüm geçmişi: kaydedilen ölçümler (numune / oturum filtresi), CSV ve doğrulama dışa aktarımı."""
+"""Ölçüm geçmişi: kaydedilen ölçümler (numune / oturum filtresi), PDF rapor, CSV ve doğrulama dışa aktarımı."""
 
 from __future__ import annotations
 
@@ -76,6 +76,9 @@ class HistoryPanel(QWidget):
         self.only_active.setChecked(True)
         self.count_label = QLabel()
         self.delete_button = QPushButton("Seçili ölçümü sil")
+        self.pdf_button = QPushButton("PDF rapor…")
+        self.pdf_button.setToolTip("Seçili ölçümler (seçim yoksa listedeki tümü) için PDF rapor: görüntü, çap, "
+                                   "belirsizlik, katalog sonucu, analizler ve uyarılar.")
         self.csv_button = QPushButton("CSV dışa aktar…")
         self.validation_button = QPushButton("Doğrulama klasörüne aktar…")
         self.validation_button.setToolTip(
@@ -88,11 +91,12 @@ class HistoryPanel(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.ExtendedSelection)
         self.table.setAlternatingRowColors(True)
         top = QHBoxLayout()
         top.addWidget(self.only_active)
         top.addWidget(self.count_label, 1)
-        for b in (self.delete_button, self.csv_button, self.validation_button):
+        for b in (self.delete_button, self.pdf_button, self.csv_button, self.validation_button):
             top.addWidget(b)
         note = QLabel("mm değerleri yalnızca ölçek varken yazılır; ölçek yoksa boş (—) kalır, 0 yazılmaz. "
                       "Çap tutarlılığı bir olasılık değildir.")
@@ -104,6 +108,7 @@ class HistoryPanel(QWidget):
         v.addWidget(note)
         self.only_active.toggled.connect(lambda _: self.reload())
         self.delete_button.clicked.connect(self.on_delete)
+        self.pdf_button.clicked.connect(self.on_export_pdf)
         self.csv_button.clicked.connect(self.on_export_csv)
         self.validation_button.clicked.connect(self.on_export_validation)
         self.table.cellDoubleClicked.connect(self._on_double)
@@ -137,6 +142,36 @@ class HistoryPanel(QWidget):
         r = self.table.currentRow()
         it = self.table.item(r, 0) if r >= 0 else None
         return it.data(Qt.UserRole) if it else None
+
+    def selected_ids(self) -> list[int]:
+        rows = sorted({i.row() for i in self.table.selectedIndexes()})
+        return [self.table.item(r, 0).data(Qt.UserRole) for r in rows if self.table.item(r, 0)]
+
+    def report_ids(self) -> list[int]:
+        """Rapora girecek ölçümler: seçim varsa seçilenler, yoksa listedekilerin tümü (eskiden yeniye)."""
+        return sorted(self.selected_ids() or [m["id"] for m in self.rows()])
+
+    def export_pdf(self, path: str | Path, ids: list[int] | None = None) -> Path:
+        from reports.pdf_report import build_measurement_report
+
+        return build_measurement_report(self.db, ids if ids is not None else self.report_ids(), path)
+
+    def on_export_pdf(self) -> None:
+        ids = self.report_ids()
+        if not ids:
+            QMessageBox.information(self, "PDF rapor", "Raporlanacak ölçüm yok.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "PDF rapor", "olcum_raporu.pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        from reports.pdf_report import ReportError
+
+        try:
+            out = self.export_pdf(path, ids)
+        except ReportError as exc:
+            QMessageBox.warning(self, "PDF rapor", exc.message_tr)
+            return
+        QMessageBox.information(self, "PDF rapor", f"{len(ids)} ölçümlük rapor yazıldı:\n{out}")
 
     def _on_double(self, row: int, _col: int) -> None:
         it = self.table.item(row, 0)

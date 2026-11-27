@@ -1,6 +1,7 @@
 """Mühendislik çalışma tezgâhı: paneller, tema, numune → ölçüm kaydı, AI paneli (ekransız Qt)."""
 
 import json
+from pathlib import Path
 from dataclasses import replace
 
 import pytest
@@ -157,6 +158,13 @@ def test_winding_analysis_tab_captures_and_records(qtbot, braid_bench):
     assert win.last_measurement_id is not None and win.captured_frame is frame
     data = json.loads(win.workspace.measurements()[-1]["data"])
     assert data["result"]["analyses"]["winding"]["class"] == "BRAIDED"
+    ov = data["result"]["analyses"]["winding"]["overlay_path"]
+    assert Path(ov).is_file() and ov.endswith("_winding.png")
+    assert "Örgü" in data["result"]["analyses"]["winding"]["summary_tr"]
+    # geçmişten PDF rapor
+    win.history_panel.only_active.setChecked(False)
+    pdf = win.history_panel.export_pdf(win.captures_dir.parent / "rapor.pdf")
+    assert pdf.read_bytes()[:5] == b"%PDF-"
     # yeni yakalama eski analiz sonucunu siler (başka kareye ait)
     win.on_capture()
     qtbot.waitUntil(lambda: win.captured_frame is not frame, timeout=3000)
