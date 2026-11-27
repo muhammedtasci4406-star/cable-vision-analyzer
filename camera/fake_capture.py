@@ -50,6 +50,7 @@ class FakeDevice:
     fail_after_reads: int | None = None  # bu kadar başarılı okumadan sonra kopar
     backend_name: str = "FAKE"
     unplugged: bool = False
+    pattern: str = "side"   # "side": yan görünüş bandı, "round": uç kesit dairesi
 
 
 class FakeCapture:
@@ -83,7 +84,7 @@ class FakeCapture:
         if dev.fail_after_reads is not None and self._reads > dev.fail_after_reads + dev.empty_first_frames:
             return False, None
         self._frame_index += 1
-        return True, synthetic_frame(self._w, self._h, self._frame_index)
+        return True, synthetic_frame(self._w, self._h, self._frame_index, dev.pattern)
 
     def get(self, prop_id: int) -> float:
         dev = self._device
@@ -158,13 +159,21 @@ class FakeCameraFactory:
             self.devices[index].unplugged = False
 
 
-def synthetic_frame(width: int, height: int, frame_index: int) -> np.ndarray:
-    """Açık arka plan üzerinde koyu yatay bant (kablo silüeti benzeri) ve sayaç."""
-    frame = np.full((height, width, 3), 235, dtype=np.uint8)
-    band_h = max(4, height // 6)
+def synthetic_frame(width: int, height: int, frame_index: int, pattern: str = "side") -> np.ndarray:
+    """Sentetik kare: "side" = açık zeminde koyu yatay bant (kablo silüeti),
+    "round" = koyu zeminde açık daire ve iç boşluk (uç kesit). Ölçüm amaçlı değildir."""
     offset = int((height / 10) * np.sin(frame_index / 15.0))
-    y0 = height // 2 - band_h // 2 + offset
-    frame[max(0, y0) : max(0, y0 + band_h), :] = (40, 40, 40)
+    if pattern == "round":
+        frame = np.full((height, width, 3), 30, dtype=np.uint8)
+        r = max(6, height // 6)
+        c = (width // 2 + offset, height // 2)
+        cv2.circle(frame, c, r, (200, 200, 200), -1, cv2.LINE_AA)
+        cv2.circle(frame, c, r // 2, (60, 60, 60), -1, cv2.LINE_AA)
+    else:
+        frame = np.full((height, width, 3), 235, dtype=np.uint8)
+        band_h = max(4, height // 6)
+        y0 = height // 2 - band_h // 2 + offset
+        frame[max(0, y0) : max(0, y0 + band_h), :] = (40, 40, 40)
     cv2.putText(
         frame,
         f"SAHTE KAMERA  #{frame_index}",

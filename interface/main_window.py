@@ -15,7 +15,11 @@ from pathlib import Path
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
+    QListWidget,
+    QTabWidget,
     QFileDialog,
     QGridLayout,
     QGroupBox,
@@ -25,6 +29,7 @@ from PyQt5.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -37,7 +42,10 @@ from camera.camera_worker import CameraController
 from config import SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
 from core.errors import ImageSaveError
 from core.image_io import save_png
-from interface.camera_widget import ImageView
+from catalog.cable_catalog import Catalog, CatalogError, load_catalog
+from image_processing.live_diameter import LiveDiameterResult, ScaleCalibration
+from interface.camera_widget import ImageView, diameter_text, format_number
+from measurement.catalog_check import CatalogCheckResult, check_against_catalog
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +73,19 @@ class MainWindow(QMainWindow):
         self.captures_dir: Path = Path(config.paths.captures_dir)
         self.captured_frame: np.ndarray | None = None
         self.captured_metadata: dict | None = None
+        self.captured_catalog_check: dict | None = None
         self.last_saved_path: Path | None = None
         self.state = UiState.IDLE
         self._cameras: list[CameraInfo] = []
+        self.last_result: LiveDiameterResult | None = None
+        self.last_catalog_check: CatalogCheckResult | None = None
+        self.scale: ScaleCalibration | None = None
+        self._candidate_ids: tuple[str, ...] = ()
+        try:
+            self.catalog: Catalog | None = load_catalog(getattr(config, "catalog_path", None))
+        except CatalogError as exc:
+            self.catalog = None
+            log.error("Katalog yüklenemedi: %s", exc)
 
         self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Kamera Prototipi (Faz 1)")
         self._build_ui()
@@ -126,12 +144,17 @@ class MainWindow(QMainWindow):
         pv.addLayout(hb)
         pv.addWidget(self.props_table)
 
-        left = QWidget()
-        left.setMinimumWidth(440)
-        lv = QVBoxLayout(left)
+        cam_tab = QWidget()
+        lv = QVBoxLayout(cam_tab)
         lv.addWidget(cam_box)
         lv.addWidget(cap_box)
         lv.addWidget(props_box, 1)
+
+        left = QTabWidget()
+        left.setMinimumWidth(460)
+        left.addTab(cam_tab, "Kamera")
+        left.addTab(self._build_measure_tab(), "Canlı Çap ve Katalog")
+        self.tabs = left
 
         # --- orta: canlı görüntü + yakalanan kare
         self.banner = QLabel()
@@ -195,6 +218,110 @@ class MainWindow(QMainWindow):
         self.refresh_props_button.clicked.connect(lambda: self.controller.request_properties(False))
         self.probe_res_button.clicked.connect(self.on_probe_resolutions)
 
+    def _build_measure_tab(self) -> QWidget:
+        # --- canlı analiz
+        self.live_check = QCheckBox("Canlı çap analizi (sarı çerçeve içinde)")
+        self.roi_combo = QComboBox()
+        for label, frac in (("%30", 0.3), ("%50", 0.5), ("%70", 0.7), ("%90", 0.9)):
+            self.roi_combo.addItem(label, frac)
+        self.roi_combo.setCurrentIndex(1)
+        self.diameter_label = QLabel("—")
+        self.diameter_label.setStyleSheet("font-size: 20px; font-weight: bold;")
+        self.diameter_label.setWordWrap(True)
+        self.detail_label = QLabel("")
+        self.detail_label.setWordWrap(True)
+        live_box = QGroupBox("Canlı Çap Analizi")
+        g = QGridLayout(live_box)
+        g.addWidget(self.live_check, 0, 0, 1, 2)
+        g.addWidget(QLabel("Çerçeve boyutu:"), 1, 0)
+        g.addWidget(self.roi_combo, 1, 1)
+        g.addWidget(self.diameter_label, 2, 0, 1, 2)
+        g.addWidget(self.detail_label, 3, 0, 1, 2)
+
+        # --- hızlı ölçek
+        self.ref_spin = QDoubleSpinBox()
+        self.ref_spin.setRange(0.10, 200.0)
+        self.ref_spin.setDecimals(3)
+        self.ref_spin.setValue(8.0)
+        self.ref_spin.setSuffix(" mm")
+        self.scale_button = QPushButton("Ölçeği bu referansla al")
+        self.clear_scale_button = QPushButton("Ölçeği sil")
+        self.scale_label = QLabel("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
+        self.scale_label.setWordWrap(True)
+        hint = QLabel(
+            "Çapı bilinen bir pim veya kabloyu (kumpasla ölçülmüş) çerçeveye, ölçülecek "
+            "kabloyla aynı yere ve aynı yüksekliğe koyun, gerçek çapını girin ve ölçeği alın. "
+            "Bu tek noktalı ölçek doğrulanmış kalibrasyon değildir; mm sonuçlar TAHMİNİ olarak "
+            "işaretlenir. Kamera, mesafe veya odak değişirse ölçeği yeniden alın."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #555;")
+        scale_box = QGroupBox("Hızlı Ölçek (tahmini mm)")
+        sg = QGridLayout(scale_box)
+        sg.addWidget(QLabel("Referans gerçek çapı:"), 0, 0)
+        sg.addWidget(self.ref_spin, 0, 1)
+        sg.addWidget(self.scale_button, 1, 0)
+        sg.addWidget(self.clear_scale_button, 1, 1)
+        sg.addWidget(self.scale_label, 2, 0, 1, 2)
+        sg.addWidget(hint, 3, 0, 1, 2)
+
+        # --- katalog
+        self.expected_combo = QComboBox()
+        self.expected_combo.addItem("— Beklenen kablo seçilmedi —", None)
+        if self.catalog is not None:
+            for e in sorted(self.catalog.entries, key=lambda e: e.designation):
+                self.expected_combo.addItem(
+                    f"{e.designation}  ({format_number(e.outer_diameter_min_mm, 1)}–"
+                    f"{format_number(e.outer_diameter_max_mm, 1)} mm)", e.id)
+        self.tol_spin = QDoubleSpinBox()
+        self.tol_spin.setRange(0.0, 5.0)
+        self.tol_spin.setDecimals(2)
+        self.tol_spin.setSingleStep(0.05)
+        self.tol_spin.setValue(0.10)
+        self.tol_spin.setSuffix(" mm")
+        self.catalog_label = QLabel("Katalog karşılaştırması için mm ölçek gerekir.")
+        self.catalog_label.setWordWrap(True)
+        self.catalog_label.setStyleSheet("font-weight: bold;")
+        self.candidates_list = QListWidget()
+        self.candidates_list.setMinimumHeight(160)
+        disclaimer = QLabel(
+            ("Katalog: " + self.catalog.name + f" (v{self.catalog.version}, "
+             f"{len(self.catalog.entries)} giriş). Değerler nominal/yaklaşıktır ve eksiksiz değildir; "
+             "kabul için üretici veri sayfası esas alınmalıdır. Dış çap eşleşmesi kablo tipini kanıtlamaz.")
+            if self.catalog is not None else "Katalog yüklenemedi."
+        )
+        disclaimer.setWordWrap(True)
+        disclaimer.setStyleSheet("color: #555; font-size: 11px;")
+        cat_box = QGroupBox("Kablo Kataloğu ile Doğrulama")
+        cg = QGridLayout(cat_box)
+        cg.addWidget(QLabel("Beklenen kablo:"), 0, 0)
+        cg.addWidget(self.expected_combo, 0, 1)
+        cg.addWidget(QLabel("Ek tolerans:"), 1, 0)
+        cg.addWidget(self.tol_spin, 1, 1)
+        cg.addWidget(self.catalog_label, 2, 0, 1, 2)
+        cg.addWidget(QLabel("Ölçüme uyan katalog tipleri:"), 3, 0, 1, 2)
+        cg.addWidget(self.candidates_list, 4, 0, 1, 2)
+        cg.addWidget(disclaimer, 5, 0, 1, 2)
+
+        tab = QWidget()
+        v = QVBoxLayout(tab)
+        v.addWidget(live_box)
+        v.addWidget(scale_box)
+        v.addWidget(cat_box, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(tab)
+
+        self.live_check.toggled.connect(self.on_live_toggled)
+        self.roi_combo.currentIndexChanged.connect(self.on_roi_changed)
+        self.scale_button.clicked.connect(self.on_take_scale)
+        self.clear_scale_button.clicked.connect(self.on_clear_scale)
+        self.expected_combo.currentIndexChanged.connect(lambda _: self._update_catalog_check())
+        self.tol_spin.valueChanged.connect(lambda _: self._update_catalog_check())
+        self.scale_button.setEnabled(False)
+        self.clear_scale_button.setEnabled(False)
+        return scroll
+
     def _connect_controller(self) -> None:
         c = self.controller
         c.cameras_found.connect(self.on_cameras_found)
@@ -205,6 +332,7 @@ class MainWindow(QMainWindow):
         c.properties_ready.connect(self.on_properties)
         c.error.connect(self.on_error)
         c.disconnected.connect(self.on_disconnected)
+        c.analysis_ready.connect(self.on_analysis)
         c.fps_updated.connect(lambda fps: self.fps_label.setText(f"Okuma hızı: {fps:.1f} FPS"))
 
     # ------------------------------------------------------------- durum
@@ -279,6 +407,8 @@ class MainWindow(QMainWindow):
             self.on_error("NO_CAPTURE", "Kaydedilecek yakalanmış görüntü yok.")
             return None
         meta = dict(self.captured_metadata or {})
+        if self.captured_catalog_check is not None:
+            meta["catalog_check"] = self.captured_catalog_check
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
         cam = str(meta.get("camera", {}).get("camera_id", "kamera")).replace(":", "-")
         path = self.captures_dir / f"yakalama_{stamp}_{cam}.png"
@@ -348,12 +478,121 @@ class MainWindow(QMainWindow):
             self._set_state(UiState.IDLE)
             self.log_event("Kamera kapatıldı.")
 
+    # ------------------------------------------------------- canlı analiz
+
+    def on_live_toggled(self, enabled: bool) -> None:
+        self.live_view.roi_fraction = self.roi_combo.currentData() if enabled else None
+        self.live_view.overlay = None
+        self.last_result = None
+        self.controller.set_roi_fraction(self.roi_combo.currentData())
+        self.controller.set_live_analysis(enabled)
+        if not enabled:
+            self.diameter_label.setText("—")
+            self.detail_label.setText("")
+        self.log_event("Canlı çap analizi " + ("açıldı." if enabled else "kapatıldı."))
+
+    def on_roi_changed(self, _index: int) -> None:
+        frac = self.roi_combo.currentData()
+        if self.live_view.roi_fraction is not None:
+            self.live_view.roi_fraction = frac
+        self.controller.set_roi_fraction(frac)
+
+    def on_analysis(self, result: LiveDiameterResult) -> None:
+        if not self.live_check.isChecked():
+            return
+        self.last_result = result
+        self.live_view.overlay = result
+        self.diameter_label.setText(diameter_text(result))
+        lines = [f"Durum: {result.status.message_tr}"]
+        if result.kind is not None:
+            lines.append(f"Görünüş: {result.kind.label_tr}")
+        st = result.stats_px
+        if st:
+            lines.append(
+                f"{int(st['n'])} ölçüm noktası; min {format_number(st['min'], 1)} / maks "
+                f"{format_number(st['max'], 1)} / std {format_number(st['std'], 2)} px"
+            )
+        if result.diameter_px.expanded_uncertainty is not None:
+            lines.append(
+                f"Görüntü içi belirsizlik U (k=2): ± {format_number(result.diameter_px.expanded_uncertainty, 2)} px "
+                "(kenar yanlılığı ve ölçek dahil değil)"
+            )
+        if result.diameter_mm.value is None:
+            lines.append(result.diameter_mm.notes[0] if result.diameter_mm.notes else "")
+        lines.extend(f"Uyarı: {w}" for w in result.warnings)
+        lines.append(f"Analiz süresi: {format_number(result.processing_ms, 1)} ms")
+        self.detail_label.setText("\n".join(l for l in lines if l))
+        self.scale_button.setEnabled(result.diameter_px.value is not None)
+        self._update_catalog_check()
+
+    def on_take_scale(self) -> None:
+        r = self.last_result
+        if r is None or r.diameter_px.value is None or r.kind is None:
+            self.on_error("NO_MEASUREMENT", "Ölçek almak için çerçevede ölçülmüş bir referans olmalı.")
+            return
+        ref = self.ref_spin.value()
+        self.scale = ScaleCalibration.from_reference(ref, r.diameter_px.value, r.kind)
+        self.controller.set_scale(self.scale)
+        self.clear_scale_button.setEnabled(True)
+        self.scale_label.setText(
+            f"Ölçek: {format_number(self.scale.mm_per_px * 1000, 2)} µm/px "
+            f"({r.kind.label_tr}, referans {format_number(ref, 3)} mm = "
+            f"{format_number(r.diameter_px.value, 2)} px). Kimlik: {self.scale.calibration_id}. "
+            "TAHMİNİ — doğrulanmamış tek nokta ölçek."
+        )
+        self.log_event(f"Hızlı ölçek alındı: {self.scale.calibration_id}, {self.scale.mm_per_px:.6f} mm/px")
+
+    def on_clear_scale(self) -> None:
+        self.scale = None
+        self.controller.set_scale(None)
+        self.clear_scale_button.setEnabled(False)
+        self.scale_label.setText("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
+        self.log_event("Hızlı ölçek silindi.")
+
+    def _update_catalog_check(self) -> None:
+        if self.catalog is None or self.last_result is None:
+            return
+        res = check_against_catalog(
+            self.last_result.diameter_mm, self.catalog,
+            expected_id=self.expected_combo.currentData(),
+            extra_tolerance_mm=self.tol_spin.value(),
+        )
+        self.last_catalog_check = res
+        text = res.summary_tr
+        if res.interval_mm:
+            text += (f"\nKarşılaştırılan aralık: {format_number(res.interval_mm[0], 2)}–"
+                     f"{format_number(res.interval_mm[1], 2)} mm")
+        if res.expected is not None and res.expected_in_candidates is not None:
+            text += ("\nSeçilen tip aday listesinde: " + ("evet" if res.expected_in_candidates else "hayır"))
+        self.catalog_label.setText(text)
+        color = {"CONSISTENT": "#1b7a1b", "BORDERLINE": "#a06000", "INCONSISTENT": "#a01b1b"}.get(
+            res.expected_status.value, "#222")
+        self.catalog_label.setStyleSheet(f"font-weight: bold; color: {color};")
+        ids = tuple(c.entry.id for c in res.candidates)
+        if ids != self._candidate_ids:
+            self._candidate_ids = ids
+            self.candidates_list.clear()
+            for c in res.candidates:
+                e = c.entry
+                self.candidates_list.addItem(
+                    f"{e.designation} — {format_number(e.outer_diameter_min_mm, 1)}–"
+                    f"{format_number(e.outer_diameter_max_mm, 1)} mm (nominal "
+                    f"{format_number(e.outer_diameter_nominal_mm, 1)}, sapma "
+                    f"{format_number(c.deviation_from_nominal_mm, 2)} mm)"
+                    + ("" if c.fully_inside else " [sınırda]")
+                )
+
     def on_frame(self, frame: np.ndarray) -> None:
         self.live_view.show_frame(frame)
 
     def on_capture_ready(self, frame: np.ndarray, metadata: dict) -> None:
         self.captured_frame = frame
         self.captured_metadata = metadata
+        self.captured_catalog_check = (
+            self.last_catalog_check.as_dict()
+            if self.live_check.isChecked() and self.last_catalog_check is not None
+            else None
+        )
         self.capture_view.show_frame(frame)
         h, w = frame.shape[:2]
         self.capture_info.setText(

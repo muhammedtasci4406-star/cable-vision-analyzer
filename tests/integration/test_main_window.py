@@ -129,3 +129,66 @@ def test_bgr_to_qimage_converts_channel_order(qapp):
 def test_bgr_to_qimage_rejects_bad_input(qapp):
     with pytest.raises(ValueError):
         bgr_to_qimage(np.zeros((2, 2), np.float32))
+
+
+# ---- canlı çap analizi ve katalog --------------------------------------------
+
+def test_live_analysis_ui_scale_and_catalog(qtbot, window):
+    win, _ = window
+    _scan_and_open(qtbot, win)            # 1280×720, sahte bant = 120 px
+    win.live_check.setChecked(True)
+    qtbot.waitUntil(lambda: win.last_result is not None and win.last_result.diameter_px.value is not None, timeout=4000)
+    assert "px" in win.diameter_label.text() and "ölçek yok" in win.diameter_label.text()
+    assert win.live_view.roi_fraction == 0.5
+    assert "mm ölçek" in win.catalog_label.text() or "ölçek yok" in win.catalog_label.text()
+    assert win.candidates_list.count() == 0
+
+    # Hızlı ölçek: bandın gerçek çapı 10,3 mm kabul edilsin
+    win.ref_spin.setValue(10.3)
+    win.scale_button.click()
+    assert win.scale is not None and "TAHMİNİ" in win.scale_label.text()
+    qtbot.waitUntil(lambda: win.last_result.diameter_mm.value is not None, timeout=4000)
+    assert "TAHMİNİ" in win.diameter_label.text()
+    assert abs(win.last_result.diameter_mm.value - 10.3) < 0.15
+
+    # Ölçüm → katalog: adaylar listelenir
+    qtbot.waitUntil(lambda: win.candidates_list.count() > 0, timeout=3000)
+    # Katalog → ölçüm: uygun ve uygun olmayan beklenen tip
+    nym = win.expected_combo.findData("NYM_5X1-5")      # ~9,6–11,2 mm
+    nya = win.expected_combo.findData("NYA_1X1-5")      # 2,6–3,2 mm
+    win.expected_combo.setCurrentIndex(nya)
+    assert "UYGUN DEĞİL" in win.catalog_label.text()
+    win.expected_combo.setCurrentIndex(nym)
+    qtbot.waitUntil(lambda: "UYGUN —" in win.catalog_label.text() or "SINIRDA" in win.catalog_label.text(),
+                    timeout=3000)
+
+    # Yakalanan karede analiz ve katalog sonucu üstveriye yazılır
+    win.capture_button.click()
+    qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
+    path = win.on_save()
+    meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert meta["live_analysis"]["diameter_mm"]["status"] == "LOW_CONFIDENCE"
+    assert meta["catalog_check"]["expected_id"] == "NYM_5X1-5"
+
+    win.clear_scale_button.click()
+    qtbot.waitUntil(lambda: win.last_result.diameter_mm.value is None, timeout=3000)
+    win.live_check.setChecked(False)
+    assert win.live_view.roi_fraction is None
+
+
+def test_overlay_drawn_on_frame(qapp):
+    from image_processing.live_diameter import Roi, analyze_frame
+    from interface.camera_widget import ImageView
+    from tools.make_synthetic import end_view
+
+    img = end_view(diameter_px=120)
+    view = ImageView("x")
+    view.roi_fraction = 0.9
+    view.overlay = analyze_frame(img, Roi.centered(640, 480, 0.9))
+    view.resize(640, 480)
+    view.show_frame(img)
+    shown = view._pixmap.toImage()
+    # daire çizgisi yeşil: dairenin sağ kenarındaki piksel yeşil olmalı
+    cx, cy, r = view.overlay.circle
+    c = shown.pixelColor(int(round(cx + r)), int(round(cy)))
+    assert c.green() > 150 and c.red() < 100

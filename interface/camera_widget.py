@@ -9,8 +9,8 @@ ve analiz edilen kare her zaman tam çözünürlüklü orijinaldir.
 from __future__ import annotations
 
 import numpy as np
-from PyQt5.QtCore import QSize, Qt
-from PyQt5.QtGui import QImage, QPixmap
+from PyQt5.QtCore import QPointF, QRectF, QSize, Qt
+from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QLabel, QSizePolicy, QWidget
 
 
@@ -51,6 +51,9 @@ class ImageView(QLabel):
         self._pixmap: QPixmap | None = None
         self.image_size: tuple[int, int] | None = None  # (genişlik, yükseklik) orijinal
         self.frames_shown = 0
+        # Canlı analiz katmanı
+        self.roi_fraction: float | None = None   # None → çerçeve çizilmez
+        self.overlay = None                      # LiveDiameterResult | None
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -62,6 +65,9 @@ class ImageView(QLabel):
 
     def show_frame(self, frame: np.ndarray) -> None:
         image = bgr_to_qimage(frame)
+        if self.roi_fraction is not None:
+            image = image.convertToFormat(QImage.Format_RGB32)
+            draw_overlay(image, self.roi_fraction, self.overlay)
         self._pixmap = QPixmap.fromImage(image)
         self.image_size = (image.width(), image.height())
         self.frames_shown += 1
@@ -83,3 +89,74 @@ class ImageView(QLabel):
         self.setPixmap(
             self._pixmap.scaled(self.size(), Qt.KeepAspectRatio, self._mode)
         )
+
+
+def format_number(value: float, digits: int) -> str:
+    """Türkçe ondalık ayracı (virgül)."""
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def diameter_text(result) -> str:
+    """Çerçevenin üstünde gösterilecek kısa çap metni."""
+    if result is None:
+        return "Analiz bekleniyor…"
+    px = result.diameter_px
+    if px.value is None:
+        return result.warnings[0] if result.warnings else px.status.message_tr
+    text = f"Ø {format_number(px.value, 1)} px"
+    mm = result.diameter_mm
+    if mm.value is not None:
+        u = mm.expanded_uncertainty
+        text += f"  |  {format_number(mm.value, 2)} mm"
+        if u is not None:
+            text += f" ± {format_number(u, 2)}"
+        if mm.status.value != "OK":
+            text += " (TAHMİNİ)"
+    else:
+        text += "  |  mm: ölçek yok"
+    return text
+
+
+def draw_overlay(image: QImage, roi_fraction: float, result) -> None:
+    """Çerçeve, bulunan kenarlar/daire ve çap metnini görüntünün üzerine çizer."""
+    from image_processing.live_diameter import Roi, ShapeKind  # Qt'siz modül
+
+    w, h = image.width(), image.height()
+    roi = result.roi if result is not None else Roi.centered(w, h, roi_fraction)
+    lw = max(2.0, w / 640.0 * 1.5)
+    status = result.status.value if result is not None else None
+    color = {"OK": QColor(0, 200, 0), "LOW_CONFIDENCE": QColor(255, 160, 0)}.get(
+        status, QColor(230, 40, 40))
+    p = QPainter(image)
+    p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(QColor(255, 220, 0), lw, Qt.DashLine)
+    p.setPen(pen)
+    p.drawRect(QRectF(roi.x, roi.y, roi.w, roi.h))
+
+    if result is not None and result.kind is not None:
+        p.setPen(QPen(color, lw))
+        if result.kind is ShapeKind.ROUND and result.circle is not None:
+            cx, cy, r = result.circle
+            p.drawEllipse(QPointF(cx, cy), r, r)
+            p.drawLine(QPointF(cx - r, cy), QPointF(cx + r, cy))   # ölçülen çap çizgisi
+            p.drawLine(QPointF(cx, cy - 6 * lw), QPointF(cx, cy + 6 * lw))
+        for a, b in result.edge_lines:
+            p.drawLine(QPointF(*a), QPointF(*b))
+        p.setPen(QPen(color, max(1.0, lw / 2)))
+        rad = max(1.5, lw)
+        step = max(1, len(result.edge_points) // 60)
+        for x, y in result.edge_points[::step]:
+            p.drawEllipse(QPointF(x, y), rad, rad)
+
+    font = QFont()
+    font.setPixelSize(int(max(14, h / 28)))
+    font.setBold(True)
+    p.setFont(font)
+    text = diameter_text(result)
+    metrics = p.fontMetrics()
+    tw, th = metrics.horizontalAdvance(text) + 12, metrics.height() + 6
+    ty = roi.y - th - 4 if roi.y - th - 4 >= 0 else roi.y + 4
+    p.fillRect(QRectF(roi.x, ty, tw, th), QColor(0, 0, 0, 170))
+    p.setPen(color if result is not None else QColor(255, 220, 0))
+    p.drawText(QRectF(roi.x + 6, ty, tw, th), Qt.AlignVCenter | Qt.AlignLeft, text)
+    p.end()

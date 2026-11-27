@@ -20,6 +20,10 @@
 9. Görüntü dosyaları `core/image_io.py` ile yazılır/okunur (Windows Unicode yol sorunu).
 10. Her faz sonunda test sonuçlarını ve değişen dosyaları raporla.
 
+## Canlı ön ölçüm ve katalog (kullanıcı isteğiyle faz sırasından önce eklendi, 27.11.2026)
+* `image_processing/live_diameter.py`: hızlı ölçek (tek referans) mm'yi en fazla LOW_CONFIDENCE yapar; bunu değiştirme.
+* `catalog/data/kablo_katalogu_tr.json`: değerler nominal/doğrulanmamış (`verified=false`); kaynak belge olmadan `true` yapma.
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
 `measurement/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.

@@ -30,6 +30,7 @@ from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal, pyqtSlot
 from camera.camera_manager import CameraManager, CaptureFactory, opencv_capture_factory
 from config import SOFTWARE_VERSION, CameraConfig
 from core.errors import CameraDisconnectedError, CvaError
+from image_processing.live_diameter import Roi, ScaleCalibration, analyze_frame
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ class CameraWorker(QObject):
     error = pyqtSignal(str, str)                # kod, Türkçe mesaj
     disconnected = pyqtSignal(str)              # Türkçe mesaj
     fps_updated = pyqtSignal(float)             # ölçülen okuma hızı
+    analysis_ready = pyqtSignal(object)         # LiveDiameterResult
 
     def __init__(
         self,
@@ -66,6 +68,13 @@ class CameraWorker(QObject):
         self._last_preview_time = 0.0
         self._fps_window_start = 0.0
         self._fps_window_frames = 0
+        # canlı çap analizi
+        self._live_enabled = False
+        self._roi_fraction = 0.5
+        self._scale: ScaleCalibration | None = None
+        self._analysis_max_hz = 10.0
+        self._last_analysis_time = 0.0
+        self._last_result = None
 
     # --- iş parçacığı içinde çalışan slotlar ------------------------------
 
@@ -146,6 +155,12 @@ class CameraWorker(QObject):
             "channels": 1 if frame.ndim == 2 else frame.shape[2],
             "dtype": str(frame.dtype),
             "camera": props_dict,
+            "live_analysis": (
+                self._last_result.as_dict()
+                if self._live_enabled and self._last_result is not None
+                else None
+            ),
+            "scale": self._scale.as_dict() if self._scale is not None else None,
         }
         self.capture_ready.emit(frame, metadata)
 
@@ -179,6 +194,34 @@ class CameraWorker(QObject):
             self.error.emit(exc.code, exc.message_tr)
             return
         self.property_set.emit(result)
+
+    @pyqtSlot(bool)
+    def set_live_analysis(self, enabled: bool) -> None:
+        self._live_enabled = bool(enabled)
+        self._last_result = None
+
+    @pyqtSlot(float)
+    def set_roi_fraction(self, fraction: float) -> None:
+        self._roi_fraction = float(fraction)
+
+    @pyqtSlot(object)
+    def set_scale(self, scale: ScaleCalibration | None) -> None:
+        self._scale = scale
+
+    def _maybe_analyze(self, frame: np.ndarray, now: float) -> None:
+        if not self._live_enabled or now - self._last_analysis_time < 1.0 / self._analysis_max_hz:
+            return
+        self._last_analysis_time = now
+        h, w = frame.shape[:2]
+        try:
+            result = analyze_frame(frame, Roi.centered(w, h, self._roi_fraction), self._scale)
+        except Exception as exc:  # analiz hatası kamerayı durdurmamalı
+            log.exception("Canlı analiz hatası")
+            self.error.emit("LIVE_ANALYSIS_FAILED", f"Canlı analiz hatası: {exc}")
+            self._live_enabled = False
+            return
+        self._last_result = result
+        self.analysis_ready.emit(result)
 
     @pyqtSlot()
     def shutdown(self) -> None:
@@ -228,6 +271,8 @@ class CameraWorker(QObject):
             self._fps_window_start = now
             self._fps_window_frames = 0
 
+        self._maybe_analyze(frame, now)
+
         min_dt = 1.0 / self._config.preview_max_fps if self._config.preview_max_fps > 0 else 0.0
         if self._preview_free.is_set() and now - self._last_preview_time >= min_dt:
             self._preview_free.clear()
@@ -252,6 +297,9 @@ class CameraController(QObject):
     _req_properties = pyqtSignal(bool)
     _req_set_property = pyqtSignal(str, float)
     _req_shutdown = pyqtSignal()
+    _req_live = pyqtSignal(bool)
+    _req_roi = pyqtSignal(float)
+    _req_scale = pyqtSignal(object)
 
     # GUI'ye iletilen olaylar
     cameras_found = pyqtSignal(object)
@@ -264,6 +312,7 @@ class CameraController(QObject):
     error = pyqtSignal(str, str)
     disconnected = pyqtSignal(str)
     fps_updated = pyqtSignal(float)
+    analysis_ready = pyqtSignal(object)
 
     def __init__(
         self,
@@ -287,6 +336,9 @@ class CameraController(QObject):
         self._req_properties.connect(self._worker.request_properties)
         self._req_set_property.connect(self._worker.set_property)
         self._req_shutdown.connect(self._worker.shutdown)
+        self._req_live.connect(self._worker.set_live_analysis)
+        self._req_roi.connect(self._worker.set_roi_fraction)
+        self._req_scale.connect(self._worker.set_scale)
 
         self._worker.cameras_found.connect(self.cameras_found)
         self._worker.opened.connect(self.opened)
@@ -298,6 +350,7 @@ class CameraController(QObject):
         self._worker.error.connect(self.error)
         self._worker.disconnected.connect(self.disconnected)
         self._worker.fps_updated.connect(self.fps_updated)
+        self._worker.analysis_ready.connect(self.analysis_ready)
         self._running = False
 
     def start(self) -> None:
@@ -322,6 +375,15 @@ class CameraController(QObject):
 
     def set_property(self, key: str, value: float) -> None:
         self._req_set_property.emit(key, float(value))
+
+    def set_live_analysis(self, enabled: bool) -> None:
+        self._req_live.emit(bool(enabled))
+
+    def set_roi_fraction(self, fraction: float) -> None:
+        self._req_roi.emit(float(fraction))
+
+    def set_scale(self, scale) -> None:
+        self._req_scale.emit(scale)
 
     def shutdown(self, timeout_ms: int = 5000) -> bool:
         """Kamerayı kapatır, iş parçacığını durdurur. Başarılıysa True."""

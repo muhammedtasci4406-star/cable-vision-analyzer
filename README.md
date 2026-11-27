@@ -3,8 +3,10 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
-**Mevcut durum: Faz 1 — kamera prototipi.** Kalibrasyon ve ölçüm henüz yok;
-bu sürüm hiçbir mm değeri üretmez.
+**Mevcut durum: Faz 1 — kamera prototipi + canlı çap ön ölçümü ve kablo kataloğu.**
+Doğrulanmış kalibrasyon (Faz 2) henüz yok. Canlı çap piksel olarak ölçülür; mm yalnızca
+"hızlı ölçek" alınırsa ve **TAHMİNİ** etiketiyle gösterilir. Ayrıntı:
+`docs/CANLI_CAP_VE_KATALOG.md`.
 
 ## Kurulum (Windows 10/11, Python 3.12)
 
@@ -19,7 +21,7 @@ pip install -r requirements-dev.txt
 
 ```bat
 python main.py                 :: gerçek kamera
-python main.py --fake-camera   :: kamerasız deneme (sentetik görüntü)
+python main.py --fake-camera   :: kamerasız deneme (Kamera 0: yan görünüş, Kamera 1: uç kesit)
 ```
 
 Arayüz: **Kameraları Tara → Kamera ve çözünürlük seç → Kamerayı Aç →
@@ -47,6 +49,8 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 
 * `docs/FAZ0_KAPANIS_RAPORU.md` — karar analizi, çelişki/eksik listesi, mimari, paketler, Faz 1 sonuçları
 * `docs/TEST_PLANI.md` — faz bazlı test planı
+* `docs/CANLI_CAP_VE_KATALOG.md` — canlı çap analizi, hızlı ölçek, kablo kataloğu ve iki yönlü doğrulama
+* `catalog/data/kablo_katalogu_tr.json` / `.csv` — kablo dış çap kataloğu (nominal, doğrulanmamış)
 * `PROJE_GEREKSINIMLERI.md` — ilk gereksinim taslağı (şartname v1.0 kararları önceliklidir)
 
 ## Test edilen sürümler

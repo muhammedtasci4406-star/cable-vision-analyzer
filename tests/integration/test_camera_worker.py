@@ -168,3 +168,56 @@ def test_shutdown_while_open_releases_camera(qtbot):
     assert ctrl.shutdown(3000)
     assert factory.created[-1].released
     assert not ctrl.thread.isRunning()
+
+
+# ---- canlı çap analizi -----------------------------------------------------
+
+def test_live_analysis_emits_results_in_worker(qtbot, setup):
+    from core.status import MeasurementStatus
+    from image_processing.live_diameter import ShapeKind
+
+    ctrl, _ = setup
+    _open(qtbot, ctrl, w=1280, h=720)
+    results = []
+    ctrl.analysis_ready.connect(results.append)
+    ctrl.set_roi_fraction(0.6)
+    ctrl.set_live_analysis(True)
+    qtbot.waitUntil(lambda: len(results) >= 3, timeout=4000)
+    r = results[-1]
+    assert r.kind is ShapeKind.SIDE and r.status is MeasurementStatus.OK
+    # sahte kameranın bandı yüksekliğin 1/6'sı: 720/6 = 120 px
+    assert abs(r.diameter_px.value - 120) < 1.0
+    assert r.diameter_mm.status is MeasurementStatus.NOT_CALIBRATED
+    ctrl.set_live_analysis(False)
+    qtbot.wait(300)
+    n = len(results)
+    qtbot.wait(300)
+    assert len(results) == n
+
+
+def test_live_analysis_rate_limited(qtbot, setup):
+    ctrl, _ = setup
+    _open(qtbot, ctrl, w=640, h=480)
+    results = []
+    ctrl.analysis_ready.connect(results.append)
+    ctrl.set_live_analysis(True)
+    qtbot.wait(1000)
+    assert 3 <= len(results) <= 12  # ~10 Hz
+
+
+def test_capture_includes_live_analysis_and_scale(qtbot, setup):
+    from image_processing.live_diameter import ScaleCalibration, ShapeKind
+
+    ctrl, _ = setup
+    _open(qtbot, ctrl, w=640, h=480)
+    ctrl.set_scale(ScaleCalibration.from_reference(10.0, 80.0, ShapeKind.SIDE))
+    results = []
+    ctrl.analysis_ready.connect(results.append)
+    ctrl.set_live_analysis(True)
+    qtbot.waitUntil(lambda: len(results) >= 2, timeout=3000)
+    assert results[-1].diameter_mm.value is not None
+    with qtbot.waitSignal(ctrl.capture_ready, timeout=3000) as b:
+        ctrl.capture()
+    meta = b.args[1]
+    assert meta["live_analysis"]["kind"] == "SIDE"
+    assert meta["scale"]["method"] == "QUICK_SINGLE_POINT"
