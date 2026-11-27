@@ -3,8 +3,10 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
-**Mevcut durum: Faz 1 — kamera prototipi + canlı çap ön ölçümü (yuvarlak nesne/yüzük tespiti,
-2 sn'de bir yeniden tarama, isteğe bağlı AI) ve SQLite kablo kataloğu (yalnızca kaynaklı veri), ayrı bildirim sistemi, numune doğrulama altyapısı.**
+**Mevcut durum (v0.5): Faz 1 — kamera prototipi + canlı çap ön ölçümü (yuvarlak nesne/yüzük tespiti,
+2 sn'de bir yeniden tarama), AI nesne doğrulayıcı (hazır model + uygulama içinden eğitim),
+proje/numune/oturum çalışma alanı, SQLite kablo kataloğu (yalnızca kaynaklı veri), ayrı bildirim
+sistemi, numune doğrulama altyapısı.**
 Doğrulanmış kalibrasyon (Faz 2) henüz yok. Canlı çap piksel olarak ölçülür; mm yalnızca
 "hızlı ölçek" alınırsa ve **TAHMİNİ** etiketiyle gösterilir. Ayrıntı:
 `docs/CANLI_CAP_VE_KATALOG.md` ve `docs/YUVARLAK_NESNE_VE_AI.md`.
@@ -25,9 +27,9 @@ python main.py                 :: gerçek kamera
 python main.py --fake-camera   :: kamerasız deneme (Kamera 0: yan görünüş, 1: uç kesit, 2: kâğıt üzerinde yüzük)
 ```
 
-Arayüz: **Kameraları Tara → Kamera ve çözünürlük seç → Kamerayı Aç →
-Görüntü Yakala → PNG Kaydet.** PNG'ler varsayılan olarak `results/captures/`
-klasörüne, yanında kamera ayarlarını içeren `.json` dosyasıyla kaydedilir.
+Arayüz (ayrıntı `docs/AI_VE_CALISMA_ALANI.md`): **+ Numune → Tara → Aç → Canlı analiz (F5) →
+Ölçümü kaydet (Ctrl+M).** Ölçümler `results/calisma_alani.sqlite` veritabanına, görüntüleri
+`results/captures/<numune>/` klasörüne yazılır. Koyu/açık tema araç çubuğundan değiştirilir.
 
 ## Testler
 
@@ -52,6 +54,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/TEST_PLANI.md` — faz bazlı test planı
 * `docs/CANLI_CAP_VE_KATALOG.md` — canlı çap analizi, hızlı ölçek, kablo kataloğu ve iki yönlü doğrulama
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
+* `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
 * `catalog/data/kaynakli/*.csv` — üretici föylerinden aktarılan kayıtlar (veritabanının tohumu)
 * `validation/sablonlar/` — numune / referans ölçüm / görüntü / sonuç şablonları; rapor: `python -m tools.evaluate_validation <klasör>`

@@ -104,7 +104,8 @@ class CatalogCheckResult:
     def as_dict(self) -> dict:
         return {
             "match_status": self.match_status.value,
-            "candidates": [{"id": c.entry.id, "designation": c.entry.designation, "score": round(c.score, 4),
+            "candidates": [{"id": c.entry.id, "designation": c.entry.designation, "family": c.entry.family,
+                            "score": round(c.score, 4),
                             "range_mm": [c.entry.outer_diameter_min_mm, c.entry.outer_diameter_max_mm],
                             "deviation_from_nominal_mm": round(c.deviation_from_nominal_mm, 3),
                             "fully_inside": c.fully_inside} for c in self.candidates],

@@ -33,6 +33,13 @@
   `catalog/data/arsiv/*HAFIZADAN_KAYNAKSIZ*` kullanılmaz. Eşleşme toleransı (±%5/0,3 mm) bir varsayımdır, veri değil.
 * Bildirimler `notifications/` (Qt'siz çekirdek + `interface/notification_panel.py`); aynı durum tekrar gönderilmez.
 * Doğrulama: `validation/` — bölme her zaman fiziksel numune düzeyinde (veri sızıntısı yok).
+* AI doğrulayıcı (`ai/verifier.py`, v0.5): NumPy MLP, klasik adayları kabul/ret eder; çap ölçmez. Yerleşik model
+  `ai/builtin/round_verifier_synthetic.npz` YALNIZCA sentetik veriyle eğitildi (`ai/synthetic_scenes.py`); gerçek
+  başarım iddia etme. Öznitelik listesi (`FEATURE_NAMES`) değişirse yerleşik model ve `synthetic_features.npz`
+  önbelleği yeniden üretilmeli (`python -m tools.train_verifier --sentetik --sahne 1500 --onbellek-yenile --is-parcacigi 4`).
+  OpenCV 5'te `cv2.ml` yok.
+* Çalışma alanı: `workspace/project_db.py` (proje→numune→oturum→ölçüm, referans ölçümler, doğrulama CSV dışa aktarımı).
+  Arayüz: `interface/main_window.py` dock tabanlı; `tabs` sırası Kamera(0)/Ölçüm(1)/Yapay Zekâ(2) sabittir.
 
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,

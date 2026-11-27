@@ -228,6 +228,13 @@ class CameraWorker(QObject):
         self._tracker.extra_candidate_source = self._ai.candidates if self._ai_enabled else None
         self._tracker.reset()
 
+    @pyqtSlot(object, float)
+    def set_verifier(self, model, threshold: float) -> None:
+        """AI nesne doğrulayıcı (``ai.verifier.VerifierModel``); None = kapalı."""
+        self._tracker.verifier = model
+        self._tracker.verifier_threshold = float(threshold)
+        self._tracker.reset()
+
     @pyqtSlot(float)
     def set_roi_fraction(self, fraction: float) -> None:
         self._roi_fraction = float(fraction)
@@ -333,6 +340,7 @@ class CameraController(QObject):
     _req_rescan = pyqtSignal()
     _req_rescan_interval = pyqtSignal(float)
     _req_ai = pyqtSignal(bool)
+    _req_verifier = pyqtSignal(object, float)
 
     # GUI'ye iletilen olaylar
     cameras_found = pyqtSignal(object)
@@ -376,6 +384,7 @@ class CameraController(QObject):
         self._req_rescan.connect(self._worker.rescan_now)
         self._req_rescan_interval.connect(self._worker.set_rescan_interval)
         self._req_ai.connect(self._worker.set_ai_enabled)
+        self._req_verifier.connect(self._worker.set_verifier)
         self._worker.ai_status.connect(self._on_ai_status)
         self.ai_available = False
         self.ai_message = "AI durumu bekleniyor…"
@@ -433,6 +442,9 @@ class CameraController(QObject):
 
     def set_ai_enabled(self, enabled: bool) -> None:
         self._req_ai.emit(bool(enabled))
+
+    def set_verifier(self, model, threshold: float = 0.5) -> None:
+        self._req_verifier.emit(model, float(threshold))
 
     def shutdown(self, timeout_ms: int = 5000) -> bool:
         """Kamerayı kapatır, iş parçacığını durdurur. Başarılıysa True."""

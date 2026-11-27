@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 import cv2
@@ -84,6 +84,7 @@ class RoundObject:
     status: MeasurementStatus
     sources: tuple[str, ...]
     warnings: tuple[str, ...] = ()
+    ai_score: float | None = None      # AI doğrulayıcının sınıflandırma skoru (ölçüm belirsizliği DEĞİL)
 
     @property
     def center(self) -> tuple[float, float]:
@@ -113,6 +114,7 @@ class RoundObject:
                 "outer": fit(self.outer), "inner": fit(self.inner),
                 "outer_d_px": self.outer_d.value, "inner_d_px": self.inner_d.value,
                 "inner_status": self.inner_d.status.value, "tilt_deg": self.tilt_deg,
+                "ai_score": self.ai_score,
                 "warnings": list(self.warnings)}
 
 
@@ -520,6 +522,8 @@ def object_score(o: RoundObject) -> float:
     s = o.outer.support * o.outer.mean_strength / (1.0 + o.outer.residual_std)
     if o.inner is not None:
         s *= 1.0 + o.inner.support
+    if o.ai_score is not None:
+        s *= 0.25 + o.ai_score
     return s
 
 
@@ -552,19 +556,30 @@ def detect_round_objects(
     extra_candidates: list[Candidate] | None = None,
     max_objects: int = 5,
     grad: np.ndarray | None = None,
+    verifier=None,
+    verifier_threshold: float = 0.5,
 ) -> list[RoundObject]:
-    """Görüntüdeki yuvarlak nesneleri bulur ve ölçer (koordinatlar ``gray`` içinde)."""
+    """Görüntüdeki yuvarlak nesneleri bulur ve ölçer (koordinatlar ``gray`` içinde).
+
+    ``verifier`` (``ai.verifier.VerifierModel``) verilirse her ölçülen aday için
+    "gerçek nesne" skoru hesaplanır; eşiğin altındakiler (yazı, gölge, parlama,
+    doku) atılır. Çap ölçümü değişmez: AI yalnızca kabul/ret kararı verir.
+    """
     grad = gradient_magnitude(gray) if grad is None else grad
     cands = generate_candidates(gray, extra_candidates)
     objs = []
     for i, c in enumerate(cands):
         o = measure_candidate(grad, c, i)
-        if o is not None:
-            objs.append(o)
-    # aynı merkezli adayların kaynaklarını birleştir
+        if o is None:
+            continue
+        if verifier is not None:
+            sc = verifier.score(gray, grad, o)
+            if sc < verifier_threshold:
+                continue
+            o = replace(o, ai_score=sc)
+        objs.append(o)
     result = _suppress(objs)[:max_objects]
-    return [RoundObject(i + 1, o.outer, o.inner, o.outer_d, o.inner_d, o.status, o.sources, o.warnings)
-            for i, o in enumerate(result)]
+    return [replace(o, object_id=i + 1) for i, o in enumerate(result)]
 
 
 # --------------------------------------------------------------------------
@@ -580,6 +595,8 @@ class RoundTracker:
     rescan_interval_s: float = 2.0
     max_objects: int = 5
     extra_candidate_source: Callable[[np.ndarray], list[Candidate]] | None = None
+    verifier: object | None = None          # ai.verifier.VerifierModel
+    verifier_threshold: float = 0.5
     clock: Callable[[], float] = time.monotonic
     objects: list[RoundObject] = field(default_factory=list)
     last_scan: float = -1e9
@@ -598,7 +615,8 @@ class RoundTracker:
         grad = gradient_magnitude(gray)
         if now - self.last_scan >= self.rescan_interval_s:
             extra = self.extra_candidate_source(gray) if self.extra_candidate_source else None
-            found = detect_round_objects(gray, extra, self.max_objects, grad=grad)
+            found = detect_round_objects(gray, extra, self.max_objects, grad=grad,
+                                         verifier=self.verifier, verifier_threshold=self.verifier_threshold)
             self.objects = self._assign_ids(found)
             self.last_scan = now
             self.last_was_full_scan = True
@@ -612,7 +630,7 @@ class RoundTracker:
             m = measure_candidate(grad, c, o.object_id, search=(0.25, 1.25))
             if m is not None and math.hypot(m.center[0] - o.center[0], m.center[1] - o.center[1]) < 0.5 * o.radius:
                 updated.append(RoundObject(o.object_id, m.outer, m.inner, m.outer_d, m.inner_d, m.status,
-                                           tuple(sorted(set(o.sources) | {"TAKIP"})), m.warnings))
+                                           tuple(sorted(set(o.sources) | {"TAKIP"})), m.warnings, o.ai_score))
         self.objects = updated
         if not updated:
             self.last_scan = -1e9   # nesne kayboldu: bir sonraki karede tam tara
@@ -632,5 +650,5 @@ class RoundTracker:
                 oid = self.next_id
                 self.next_id += 1
             used.add(oid)
-            out.append(RoundObject(oid, o.outer, o.inner, o.outer_d, o.inner_d, o.status, o.sources, o.warnings))
+            out.append(replace(o, object_id=oid))
         return out

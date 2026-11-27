@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SOFTWARE_NAME = "Cable Vision Analyzer"
-SOFTWARE_VERSION = "0.3.0-faz1"
+SOFTWARE_VERSION = "0.5.0"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
@@ -70,6 +70,19 @@ class PathsConfig:
     logs_dir: Path = PROJECT_ROOT / "logs"
     catalog_db: Path | None = None          # None → results_dir / "kablo_katalogu.sqlite"
     notifications_db: Path | None = None    # None → results_dir / "bildirim_gecmisi.sqlite"
+    workspace_db: Path | None = None        # None → results_dir / "calisma_alani.sqlite"
+    dataset_dir: Path | None = None         # None → results_dir/../dataset/round_objects
+    models_dir: Path | None = None          # None → results_dir/../models
+
+    def workspace_db_path(self) -> Path:
+        return Path(self.workspace_db) if self.workspace_db else Path(self.results_dir) / "calisma_alani.sqlite"
+
+    def dataset_dir_path(self) -> Path:
+        return Path(self.dataset_dir) if self.dataset_dir else Path(self.results_dir).parent / "dataset" / "round_objects"
+
+    def user_model_path(self) -> Path:
+        return (Path(self.models_dir) if self.models_dir else Path(self.results_dir).parent / "models") \
+            / "round_verifier_user.npz"
 
     def catalog_db_path(self) -> Path:
         return Path(self.catalog_db) if self.catalog_db else Path(self.results_dir) / "kablo_katalogu.sqlite"

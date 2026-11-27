@@ -1,0 +1,122 @@
+"""Mühendislik çalışma tezgâhı: paneller, tema, numune → ölçüm kaydı, AI paneli (ekransız Qt)."""
+
+import json
+from dataclasses import replace
+
+import pytest
+from PyQt5.QtCore import Qt
+
+from camera.camera_worker import CameraController
+from camera.fake_capture import FakeCameraFactory, FakeDevice
+from config import DEFAULT_CONFIG, CameraConfig, PathsConfig
+from interface.main_window import MainWindow, UiState
+
+CAM_CFG = CameraConfig(backends=("FAKE",), max_probe_index=2, disconnect_fail_threshold=5,
+                       disconnect_timeout_s=2.0)
+
+
+@pytest.fixture
+def bench(qtbot, tmp_path):
+    factory = FakeCameraFactory({0: FakeDevice(width=640, height=480, pattern="ring")})
+    paths = PathsConfig(results_dir=tmp_path / "results", captures_dir=tmp_path / "results" / "captures",
+                        logs_dir=tmp_path / "logs", dataset_dir=tmp_path / "dataset", models_dir=tmp_path / "models")
+    cfg = replace(DEFAULT_CONFIG, camera=CAM_CFG, paths=paths)
+    ctrl = CameraController(CAM_CFG, factory, grab_interval_ms=10)
+    ctrl.start()
+    win = MainWindow(ctrl, cfg)
+    qtbot.addWidget(win)
+    win.show()
+    yield win, tmp_path
+    ctrl.shutdown(3000)
+
+
+def _open_live(qtbot, win):
+    win.on_scan()
+    qtbot.waitUntil(lambda: win.camera_combo.count() == 1 and win.state == UiState.IDLE, timeout=3000)
+    win.on_open()
+    qtbot.waitUntil(lambda: win.state == UiState.OPEN, timeout=3000)
+    win.act_live.trigger()                               # araç çubuğu ↔ onay kutusu eşlenir
+    assert win.live_check.isChecked()
+    qtbot.waitUntil(lambda: win.last_result is not None, timeout=5000)
+
+
+def test_layout_docks_tabs_and_toolbar(bench):
+    win, _ = bench
+    assert win.dockWidgetArea(win.left_dock) == Qt.LeftDockWidgetArea
+    assert win.dockWidgetArea(win.right_dock) == Qt.RightDockWidgetArea
+    assert win.dockWidgetArea(win.bottom_dock) == Qt.BottomDockWidgetArea
+    assert [win.tabs.tabText(i) for i in range(3)] == ["Kamera", "Ölçüm", "Yapay Zekâ"]
+    assert [win.bottom_tabs.tabText(i) for i in range(5)] == [
+        "Kablo Kataloğu", "Bildirimler", "Ölçüm Geçmişi", "Yakalanan Kare", "Olay Günlüğü"]
+    assert not win.act_record.isEnabled() and not win.act_capture.isEnabled()
+    win.left_dock.setFloating(True)
+    win.reset_layout()
+    assert not win.left_dock.isFloating()
+
+
+def test_theme_toggle_is_saved(bench):
+    win, tmp = bench
+    start = win.theme
+    win.toggle_theme()
+    assert win.theme != start
+    saved = json.loads((tmp / "results" / "arayuz.json").read_text(encoding="utf-8"))
+    assert saved["theme"] == win.theme
+    win.apply_theme("light")
+    assert win.theme_actions["light"].isChecked()
+
+
+def test_builtin_verifier_is_active_by_default(bench):
+    win, _ = bench
+    assert win.ai_panel.model is not None and win.ai_panel.verifier_check.isChecked()
+    assert "açık" in win.ai_status_label.text()
+    assert "Sentetik test" in win.ai_panel.report_view.toPlainText()
+    win.ai_panel.verifier_check.setChecked(False)
+    assert "kapalı" in win.ai_status_label.text()
+
+
+def test_record_measurement_requires_sample_then_saves_to_history(qtbot, bench):
+    win, tmp = bench
+    _open_live(qtbot, win)
+    win.on_record_measurement()                          # numune yok → hata bandı, kayıt yok
+    assert win.banner.isVisible() and "numune" in win.banner.text()
+    assert not win.record_button.isEnabled()
+
+    sid = win.project_panel.add_sample("N01")
+    assert win.project_panel.active_sample == sid and "N01" in win.sample_status.text()
+    qtbot.waitUntil(lambda: win.record_button.isEnabled(), timeout=3000)
+    win.record_button.click()
+    qtbot.waitUntil(lambda: win.last_measurement_id is not None, timeout=5000)
+    ms = win.workspace.measurements(sid)
+    assert len(ms) == 1 and ms[0]["session_name"] == "Oturum 1"
+    assert ms[0]["diameter_px"] is not None and ms[0]["diameter_mm"] is None   # ölçek yok → NULL
+    assert ms[0]["image_path"] and (tmp / "results" / "captures" / "N01").exists()
+    assert win.history_panel.table.rowCount() == 1
+    assert win.history_panel.table.item(0, 6).text() == "—"
+
+    # ikinci ölçüm aynı oturuma gider
+    win.last_measurement_id = None
+    win.on_record_measurement()
+    qtbot.waitUntil(lambda: win.last_measurement_id is not None, timeout=5000)
+    assert len(win.workspace.measurements(session_id=ms[0]["session_id"])) == 2
+
+
+def test_capture_and_label_into_dataset(qtbot, bench):
+    win, tmp = bench
+    win.project_panel.add_sample("N07")
+    _open_live(qtbot, win)
+    win.on_capture()
+    qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
+    assert win.dataset_button.isEnabled() and win.act_label.isEnabled()
+    img, lab = win.on_add_to_dataset()
+    assert img.exists() and img.name.startswith("N07_")
+    meta = json.loads(lab.with_suffix(".json").read_text(encoding="utf-8"))
+    assert meta["sample_id"] == "N07"
+    assert "1 numune" in win.ai_panel.dataset_label.text()
+
+
+def test_sample_with_catalog_sets_expected_type(bench):
+    win, _ = bench
+    cid = win.expected_combo.itemData(1)
+    win.project_panel.add_sample("N02", catalog_id=cid)
+    assert win.expected_combo.currentData() == cid
+    assert win.tabs.currentIndex() == 1

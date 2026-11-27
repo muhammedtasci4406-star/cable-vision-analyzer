@@ -248,3 +248,33 @@ def test_round_object_rescan_cycle_and_ai_fallback(qtbot):
         qtbot.waitUntil(lambda: sum(x.full_scan for x in results) > n_full, timeout=3000)
     finally:
         assert ctrl.shutdown(3000)
+
+
+def test_verifier_runs_in_worker_and_can_reject_everything(qtbot):
+    """AI doğrulayıcı çalışan iş parçacığına gönderilir; her şeyi reddeden model nesne bırakmaz."""
+
+    class RejectAll:
+        def score(self, gray, grad, o):
+            return 0.0
+
+    class AcceptAll:
+        def score(self, gray, grad, o):
+            return 0.9
+
+    factory = FakeCameraFactory({0: FakeDevice(width=640, height=480, pattern="round")})
+    ctrl = CameraController(CFG, factory, grab_interval_ms=5)
+    ctrl.start()
+    try:
+        _open(qtbot, ctrl)
+        results = []
+        ctrl.analysis_ready.connect(results.append)
+        ctrl.set_rescan_interval(0.5)
+        ctrl.set_verifier(AcceptAll(), 0.5)
+        ctrl.set_live_analysis(True)
+        qtbot.waitUntil(lambda: any(r.objects for r in results), timeout=5000)
+        assert [o for r in results for o in r.objects][-1].ai_score == pytest.approx(0.9)
+        ctrl.set_verifier(RejectAll(), 0.5)
+        n = len(results)
+        qtbot.waitUntil(lambda: len(results) > n + 3 and not results[-1].objects, timeout=5000)
+    finally:
+        assert ctrl.shutdown(3000)

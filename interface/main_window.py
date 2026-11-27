@@ -1,8 +1,14 @@
-"""Faz 1 ana pencere: kamera prototipi.
+"""Ana pencere: mühendislik çalışma tezgâhı.
 
-Bu pencere yalnızca ``CameraController`` ile konuşur; kameraya doğrudan
-erişmez ve hiçbir algoritma içermez. Ölçüm, kalibrasyon ve analiz panelleri
-sonraki fazlarda eklenecektir.
+Yerleşim (QDockWidget, kullanıcı taşıyabilir; "Yerleşimi sıfırla" ile geri gelir):
+
+* **Sol — Çalışma alanı:** Proje → Numune → Oturum ağacı, referans ölçümler, numune özeti.
+* **Orta — Canlı görüntü:** bindirmeli (overlay) kamera görüntüsü ve uyarı bandı.
+* **Sağ — Kontrol:** Kamera | Ölçüm (canlı çap, ölçek, katalog) | Yapay zekâ.
+* **Alt — Veri:** Katalog | Bildirimler | Ölçüm geçmişi | Yakalanan kare | Olay günlüğü.
+* Araç çubuğu, menü ve durum çubuğu (durum, etkin numune, ölçek, AI, kare boyutu, FPS).
+
+Pencere yalnızca ``CameraController`` ile konuşur; algoritma içermez.
 """
 
 from __future__ import annotations
@@ -15,24 +21,30 @@ from pathlib import Path
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
+    QAction,
+    QActionGroup,
+    QApplication,
     QCheckBox,
     QComboBox,
+    QDockWidget,
     QDoubleSpinBox,
-    QListWidget,
-    QTabWidget,
     QFileDialog,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QListWidget,
     QMainWindow,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSplitter,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
+    QToolBar,
     QVBoxLayout,
     QWidget,
 )
@@ -45,12 +57,17 @@ from core.image_io import save_png
 from catalog.cable_catalog import Catalog
 from catalog.catalog_db import CatalogDB, open_default_db
 from image_processing.live_diameter import LiveDiameterResult, ScaleCalibration
+from interface.ai_panel import AIPanel
 from interface.camera_widget import ImageView, diameter_text, format_number
 from interface.catalog_panel import CatalogPanel
+from interface.history_panel import HistoryPanel
 from interface.notification_panel import DesktopNotifier, NotificationPanel
+from interface.project_panel import ProjectPanel
+from interface.theme import THEME_LABELS, THEMES, apply_theme, load_theme, save_theme
 from notifications.center import NotificationCenter
 from notifications.rules import notifications_for
 from measurement.catalog_check import CatalogCheckResult, check_against_catalog
+from workspace.project_db import ProjectDB
 
 log = logging.getLogger(__name__)
 
@@ -70,17 +87,36 @@ class UiState:
     DISCONNECTED = "DISCONNECTED"
 
 
+def _muted(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setWordWrap(True)
+    lab.setProperty("role", "muted")
+    return lab
+
+
+def _scroll(w: QWidget) -> QScrollArea:
+    s = QScrollArea()
+    s.setWidgetResizable(True)
+    s.setFrameShape(QScrollArea.NoFrame)
+    s.setWidget(w)
+    return s
+
+
 class MainWindow(QMainWindow):
     def __init__(self, controller: CameraController, config: AppConfig) -> None:
         super().__init__()
         self.controller = controller
         self.config = config
         self.captures_dir: Path = Path(config.paths.captures_dir)
-        self.dataset_dir: Path = Path(config.paths.captures_dir).parent.parent / "dataset" / "round_objects"
+        self.dataset_dir: Path = config.paths.dataset_dir_path()
+        self.ui_settings_path = Path(config.paths.results_dir) / "arayuz.json"
+        self.theme = load_theme(self.ui_settings_path)
         self.captured_frame: np.ndarray | None = None
         self.captured_metadata: dict | None = None
         self.captured_catalog_check: dict | None = None
         self.last_saved_path: Path | None = None
+        self.last_measurement_id: int | None = None
+        self._pending_record = False
         self.state = UiState.IDLE
         self._cameras: list[CameraInfo] = []
         self.last_result: LiveDiameterResult | None = None
@@ -95,18 +131,25 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # katalog olmadan da kamera çalışmalı
             log.error("Katalog veritabanı açılamadı: %s", exc)
         self.notifications = NotificationCenter(config.paths.notifications_db_path())
+        self.workspace = ProjectDB(config.paths.workspace_db_path())
 
-        self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Kamera Prototipi (Faz 1)")
+        self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Mühendislik Çalışma Alanı")
+        self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks | QMainWindow.AllowNestedDocks)
         self._build_ui()
+        self._build_actions()
         self._connect_controller()
+        self.apply_theme(self.theme, save=False)
         self._set_state(UiState.IDLE)
+        self.ai_panel.reload_model()            # doğrulayıcıyı çalışana gönder
 
     # ------------------------------------------------------------------ UI
 
-    def _build_ui(self) -> None:
-        # --- sol kontrol paneli
+    def _icon(self, sp):
+        return self.style().standardIcon(sp)
+
+    def _build_camera_tab(self) -> QWidget:
         self.camera_combo = QComboBox()
-        self.camera_combo.setMinimumWidth(220)
+        self.camera_combo.setMinimumWidth(200)
         self.scan_button = QPushButton("Kameraları Tara")
         self.resolution_combo = QComboBox()
         for label, w, h in RESOLUTION_CHOICES:
@@ -118,8 +161,7 @@ class MainWindow(QMainWindow):
         self.folder_button = QPushButton("Kayıt Klasörü…")
         self.refresh_props_button = QPushButton("Özellikleri Yenile")
         self.probe_res_button = QPushButton("Çözünürlükleri Tespit Et")
-        self.folder_label = QLabel()
-        self.folder_label.setWordWrap(True)
+        self.folder_label = _muted("")
         self.folder_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
         cam_box = QGroupBox("Kamera")
@@ -133,11 +175,11 @@ class MainWindow(QMainWindow):
         g.addWidget(self.close_button, 3, 1)
 
         cap_box = QGroupBox("Yakalama")
-        v = QVBoxLayout(cap_box)
-        v.addWidget(self.capture_button)
-        v.addWidget(self.save_button)
-        v.addWidget(self.folder_button)
-        v.addWidget(self.folder_label)
+        v = QGridLayout(cap_box)
+        v.addWidget(self.capture_button, 0, 0)
+        v.addWidget(self.save_button, 0, 1)
+        v.addWidget(self.folder_button, 1, 0, 1, 2)
+        v.addWidget(self.folder_label, 2, 0, 1, 2)
 
         props_box = QGroupBox("Kamera Özellikleri")
         pv = QVBoxLayout(props_box)
@@ -147,36 +189,56 @@ class MainWindow(QMainWindow):
         self.props_table.horizontalHeader().setStretchLastSection(True)
         self.props_table.verticalHeader().setVisible(False)
         self.props_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.props_table.setMinimumHeight(220)
         hb = QHBoxLayout()
         hb.addWidget(self.refresh_props_button)
         hb.addWidget(self.probe_res_button)
         pv.addLayout(hb)
         pv.addWidget(self.props_table)
 
-        cam_tab = QWidget()
-        lv = QVBoxLayout(cam_tab)
+        tab = QWidget()
+        lv = QVBoxLayout(tab)
         lv.addWidget(cam_box)
         lv.addWidget(cap_box)
         lv.addWidget(props_box, 1)
+        return tab
 
-        left = QTabWidget()
-        left.setMinimumWidth(460)
-        left.addTab(cam_tab, "Kamera")
-        left.addTab(self._build_measure_tab(), "Canlı Çap ve Katalog")
-        self.tabs = left
+    def _build_ui(self) -> None:
+        # --- sağ: kontrol sekmeleri (0 Kamera, 1 Ölçüm, 2 Yapay zekâ — sıra sabit)
+        self.ai_panel = AIPanel(self.config.paths.user_model_path(), self.dataset_dir)
+        self.ai_check = self.ai_panel.yolo_check        # isteğe bağlı YOLO (eski ad korunur)
+        self.ai_label = self.ai_panel.yolo_label
+        self.dataset_button = self.ai_panel.label_button
+        self.ai_panel.frame_provider = self._frame_for_labeling
+        self.tabs = QTabWidget()
+        self.tabs.addTab(_scroll(self._build_camera_tab()), "Kamera")
+        self.tabs.addTab(self._build_measure_tab(), "Ölçüm")
+        self.tabs.addTab(_scroll(self.ai_panel), "Yapay Zekâ")
+        self.tabs.setMinimumWidth(430)
 
-        # --- orta: canlı görüntü + yakalanan kare
+        # --- orta: canlı görüntü
         self.banner = QLabel()
         self.banner.setWordWrap(True)
         self.banner.setVisible(False)
         self.live_view = ImageView("Canlı görüntü yok — kamerayı açın", smooth=False)
+        self.readout_label = QLabel("—")
+        self.readout_label.setProperty("role", "value")
+        self.readout_label.setWordWrap(True)
+        center = QWidget()
+        cv = QVBoxLayout(center)
+        cv.setContentsMargins(4, 4, 4, 4)
+        cv.addWidget(self.banner)
+        cv.addWidget(self.live_view, 1)
+        cv.addWidget(self.readout_label)
+        self.setCentralWidget(center)
+
+        # --- alt: veri sekmeleri
         self.capture_view = ImageView("Henüz görüntü yakalanmadı", smooth=True)
         self.capture_info = QLabel("—")
         self.capture_info.setWordWrap(True)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(500)
-
         cap_page = QWidget()
         cap_col = QVBoxLayout(cap_page)
         cap_col.addWidget(QLabel("Son yakalanan kare (tam çözünürlük kaydedilir):"))
@@ -189,41 +251,44 @@ class MainWindow(QMainWindow):
         self.notification_panel = NotificationPanel(self.notifications, self.desktop_notifier)
         self.notifications.subscribe(self._on_notification)
         self._unread = 0
-        right_bottom = QTabWidget()
-        right_bottom.addTab(self.catalog_panel, "Kablo Kataloğu")
-        right_bottom.addTab(self.notification_panel, "Bildirimler")
-        right_bottom.addTab(cap_page, "Yakalanan Kare")
-        right_bottom.addTab(self.log_view, "Olay Günlüğü")
-        self.bottom_tabs = right_bottom
-        right_bottom.currentChanged.connect(self._on_bottom_tab)
+        self.history_panel = HistoryPanel(self.workspace)
+        self.history_panel.open_image.connect(self._show_saved_image)
+        self.bottom_tabs = QTabWidget()
+        self.bottom_tabs.addTab(self.catalog_panel, "Kablo Kataloğu")
+        self.bottom_tabs.addTab(self.notification_panel, "Bildirimler")
+        self.bottom_tabs.addTab(self.history_panel, "Ölçüm Geçmişi")
+        self.bottom_tabs.addTab(cap_page, "Yakalanan Kare")
+        self.bottom_tabs.addTab(self.log_view, "Olay Günlüğü")
+        self.bottom_tabs.currentChanged.connect(self._on_bottom_tab)
 
-        splitter = QSplitter(Qt.Vertical)
-        splitter.addWidget(self.live_view)
-        splitter.addWidget(right_bottom)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 2)
+        # --- sol: çalışma alanı
+        self.project_panel = ProjectPanel(self.workspace, self._catalog_items())
+        self.project_panel.active_changed.connect(self.on_active_changed)
+        self.project_panel.expected_catalog.connect(self.select_expected)
+        self.project_panel.data_changed.connect(self.history_panel.reload)
 
-        center = QWidget()
-        cv = QVBoxLayout(center)
-        cv.addWidget(self.banner)
-        cv.addWidget(splitter, 1)
-
-        root = QSplitter(Qt.Horizontal)
-        root.addWidget(left)
-        root.addWidget(center)
-        root.setStretchFactor(1, 1)
-        self.setCentralWidget(root)
+        self.left_dock = self._dock("Çalışma Alanı", "dock_workspace", self.project_panel)
+        self.right_dock = self._dock("Kontrol", "dock_control", self.tabs)
+        self.bottom_dock = self._dock("Veri", "dock_data", self.bottom_tabs)
+        self.reset_layout()
 
         # --- durum çubuğu
         self.state_label = QLabel()
+        self.sample_status = QLabel()
+        self.scale_status = QLabel("Ölçek: yok")
+        self.ai_status_label = QLabel("AI: —")
         self.fps_label = QLabel("FPS: —")
         self.size_label = QLabel("Kare: —")
         self.statusBar().addWidget(self.state_label, 1)
-        self.statusBar().addPermanentWidget(self.size_label)
-        self.statusBar().addPermanentWidget(self.fps_label)
+        for w in (self.sample_status, self.scale_status, self.ai_status_label, self.size_label, self.fps_label):
+            self.statusBar().addPermanentWidget(w)
 
         self._update_folder_label()
-        self.resize(1400, 860)
+        self._update_sample_status()
+        self.resize(1560, 940)
+
+        self.ai_panel.verifier_changed.connect(self.on_verifier_changed)
+        self.ai_panel.log.connect(self.log_event)
 
         # --- buton bağlantıları
         self.scan_button.clicked.connect(self.on_scan)
@@ -235,6 +300,136 @@ class MainWindow(QMainWindow):
         self.refresh_props_button.clicked.connect(lambda: self.controller.request_properties(False))
         self.probe_res_button.clicked.connect(self.on_probe_resolutions)
 
+    def _dock(self, title: str, name: str, widget: QWidget) -> QDockWidget:
+        d = QDockWidget(title, self)
+        d.setObjectName(name)
+        d.setWidget(widget)
+        d.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
+                      | QDockWidget.DockWidgetClosable)
+        return d
+
+    def reset_layout(self) -> None:
+        for d, area in ((self.left_dock, Qt.LeftDockWidgetArea), (self.right_dock, Qt.RightDockWidgetArea),
+                        (self.bottom_dock, Qt.BottomDockWidgetArea)):
+            d.setFloating(False)
+            self.addDockWidget(area, d)
+            d.show()
+        self.resizeDocks([self.left_dock, self.right_dock], [280, 470], Qt.Horizontal)
+        self.resizeDocks([self.bottom_dock], [300], Qt.Vertical)
+
+    def _build_actions(self) -> None:
+        S = QStyle
+        tb = QToolBar("Ana araç çubuğu")
+        tb.setObjectName("toolbar_main")
+        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        tb.setMovable(False)
+        self.addToolBar(Qt.TopToolBarArea, tb)
+        self.toolbar = tb
+
+        def act(text, icon, slot, tip="", shortcut=None, checkable=False):
+            a = QAction(self._icon(icon), text, self)
+            a.setToolTip(tip or text)
+            if shortcut:
+                a.setShortcut(shortcut)
+            a.setCheckable(checkable)
+            (a.toggled if checkable else a.triggered).connect(slot)
+            return a
+
+        self.act_scan = act("Tara", S.SP_BrowserReload, lambda: self.on_scan(), "Kameraları tara")
+        self.act_open = act("Aç", S.SP_MediaPlay, lambda: self.on_open(), "Seçili kamerayı aç", "Ctrl+O")
+        self.act_close = act("Kapat", S.SP_MediaStop, lambda: self.on_close(), "Kamerayı kapat")
+        self.act_live = act("Canlı analiz", S.SP_FileDialogContentsView, self.live_check.setChecked,
+                            "Canlı çap analizi (F5)", "F5", checkable=True)
+        self.act_rescan = act("Yeniden tara", S.SP_BrowserReload, lambda: self.on_rescan(),
+                              "Yeni yuvarlak nesne taraması")
+        self.act_capture = act("Yakala", S.SP_DialogApplyButton, lambda: self.on_capture(),
+                               "Tam çözünürlüklü kare yakala (Boşluk)", "Space")
+        self.act_save = act("PNG", S.SP_DialogSaveButton, lambda: self.on_save(), "Yakalanan kareyi kaydet",
+                            "Ctrl+S")
+        self.act_record = act("Ölçümü kaydet", S.SP_DriveHDIcon, lambda: self.on_record_measurement(),
+                              "Canlı sonucu etkin numune/oturuma kaydet (Ctrl+M)", "Ctrl+M")
+        self.act_label = act("Etiketle", S.SP_FileDialogDetailedView, lambda: self.ai_panel.on_label(),
+                             "Yakalanan kareyi AI veri setine etiketle")
+        self.act_sample = act("Numune", S.SP_FileDialogNewFolder, lambda: self.project_panel.on_new_sample(),
+                              "Yeni numune (Ctrl+N)", "Ctrl+N")
+        self.act_theme = act("Tema", S.SP_DesktopIcon, lambda: self.toggle_theme(), "Koyu / açık tema")
+        self.act_layout = act("Yerleşim", S.SP_TitleBarNormalButton, lambda: self.reset_layout(),
+                              "Panelleri varsayılan yerleşime döndür")
+        for a in (self.act_scan, self.act_open, self.act_close, None, self.act_live, self.act_rescan, None,
+                  self.act_capture, self.act_save, self.act_record, self.act_label, None, self.act_sample,
+                  self.act_theme, self.act_layout):
+            tb.addSeparator() if a is None else tb.addAction(a)
+        self.live_check.toggled.connect(self._sync_live_action)
+
+        mb = self.menuBar()
+        m_file = mb.addMenu("&Dosya")
+        m_file.addAction(self.act_sample)
+        m_file.addAction(self.act_save)
+        m_file.addAction("Ölçümleri CSV dışa aktar…", self.history_panel.on_export_csv)
+        m_file.addAction("Doğrulama klasörüne aktar…", self.history_panel.on_export_validation)
+        m_file.addSeparator()
+        m_file.addAction("Çıkış", self.close)
+        m_cam = mb.addMenu("&Kamera")
+        for a in (self.act_scan, self.act_open, self.act_close, self.act_capture):
+            m_cam.addAction(a)
+        m_meas = mb.addMenu("Ö&lçüm")
+        for a in (self.act_live, self.act_rescan, self.act_record):
+            m_meas.addAction(a)
+        m_ai = mb.addMenu("&Yapay Zekâ")
+        m_ai.addAction(self.act_label)
+        m_ai.addAction("Modeli eğit ve değerlendir", self.ai_panel.start_training)
+        m_ai.addAction("Yerleşik modele dön", self.ai_panel.on_revert)
+        m_view = mb.addMenu("&Görünüm")
+        grp = QActionGroup(self)
+        self.theme_actions = {}
+        for t in THEMES:
+            a = QAction(THEME_LABELS[t], self, checkable=True)
+            a.triggered.connect(lambda _=False, t=t: self.apply_theme(t))
+            grp.addAction(a)
+            m_view.addAction(a)
+            self.theme_actions[t] = a
+        m_view.addSeparator()
+        for d in (self.left_dock, self.right_dock, self.bottom_dock):
+            m_view.addAction(d.toggleViewAction())
+        m_view.addAction(self.act_layout)
+        m_help = mb.addMenu("&Yardım")
+        m_help.addAction("Hakkında", self._about)
+
+    def _sync_live_action(self, on: bool) -> None:
+        if self.act_live.isChecked() != on:
+            self.act_live.blockSignals(True)
+            self.act_live.setChecked(on)
+            self.act_live.blockSignals(False)
+
+    def apply_theme(self, theme: str, save: bool = True) -> None:
+        app = QApplication.instance()
+        if app is not None:
+            self.theme = apply_theme(app, theme)
+        else:
+            self.theme = theme
+        if hasattr(self, "theme_actions") and self.theme in self.theme_actions:
+            self.theme_actions[self.theme].setChecked(True)
+        if save:
+            try:
+                save_theme(self.ui_settings_path, self.theme)
+            except OSError as exc:
+                log.warning("Tema kaydedilemedi: %s", exc)
+
+    def toggle_theme(self) -> None:
+        self.apply_theme("light" if self.theme == "dark" else "dark")
+
+    def _about(self) -> None:
+        QMessageBox.about(
+            self, "Hakkında",
+            f"<b>{SOFTWARE_NAME} {SOFTWARE_VERSION}</b><br>Kablo dış çapı ve yuvarlak nesne ölçümü, kaynaklı "
+            "kablo kataloğu ile karşılaştırma, AI nesne doğrulayıcı ve numune tabanlı doğrulama.<br><br>"
+            "Ölçek doğrulanmış kalibrasyon olmadan mm değerleri TAHMİNİDİR. Katalog skoru olasılık değildir.")
+
+    def _catalog_items(self) -> list[tuple[str, str]]:
+        if self.catalog is None:
+            return []
+        return [(e.id, e.designation) for e in sorted(self.catalog.entries, key=lambda e: e.designation)]
+
     def _build_measure_tab(self) -> QWidget:
         # --- canlı analiz
         self.live_check = QCheckBox("Canlı çap analizi (sarı çerçeve içinde)")
@@ -243,7 +438,7 @@ class MainWindow(QMainWindow):
             self.roi_combo.addItem(label, frac)
         self.roi_combo.setCurrentIndex(3)   # %90
         self.diameter_label = QLabel("—")
-        self.diameter_label.setStyleSheet("font-size: 20px; font-weight: bold;")
+        self.diameter_label.setProperty("role", "value")
         self.diameter_label.setWordWrap(True)
         self.detail_label = QLabel("")
         self.detail_label.setWordWrap(True)
@@ -261,6 +456,8 @@ class MainWindow(QMainWindow):
         self.scan_info = QLabel("")
         self.objects_list = QListWidget()
         self.objects_list.setMaximumHeight(110)
+        self.record_button = QPushButton("Ölçümü etkin numuneye kaydet")
+        self.record_button.setEnabled(False)
         g.addWidget(QLabel("Yeni nesne taraması her:"), 2, 0)
         g.addWidget(self.rescan_spin, 2, 1)
         g.addWidget(self.rescan_button, 3, 0)
@@ -269,28 +466,7 @@ class MainWindow(QMainWindow):
         g.addWidget(QLabel("Bulunan yuvarlak nesneler:"), 5, 0, 1, 2)
         g.addWidget(self.objects_list, 6, 0, 1, 2)
         g.addWidget(self.detail_label, 7, 0, 1, 2)
-
-        # --- yapay zekâ
-        self.ai_check = QCheckBox("Yapay zekâ önerilerini kullan (öğrenilmiş dedektör)")
-        self.ai_check.setEnabled(False)
-        self.ai_label = QLabel(self.controller.ai_message)
-        self.ai_label.setWordWrap(True)
-        self.dataset_button = QPushButton("Yakalanan kareyi AI veri setine ekle")
-        self.dataset_button.setEnabled(False)
-        ai_hint = QLabel(
-            "Yapay zekâ yalnızca nesnenin yerini önerir; çap her zaman klasik alt-piksel kenar "
-            "ölçümüyle hesaplanır. Model yoksa sistem klasik yöntemle tam çalışır. Model eğitmek için "
-            "farklı nesne ve ışıklarla kareler yakalayıp veri setine ekleyin, sonra "
-            "tools/train_round_detector.py ile eğitin."
-        )
-        ai_hint.setWordWrap(True)
-        ai_hint.setStyleSheet("color: #555;")
-        ai_box = QGroupBox("Yapay Zekâ Desteği")
-        ag = QVBoxLayout(ai_box)
-        ag.addWidget(self.ai_check)
-        ag.addWidget(self.ai_label)
-        ag.addWidget(self.dataset_button)
-        ag.addWidget(ai_hint)
+        g.addWidget(self.record_button, 8, 0, 1, 2)
 
         # --- hızlı ölçek
         self.ref_spin = QDoubleSpinBox()
@@ -302,14 +478,6 @@ class MainWindow(QMainWindow):
         self.clear_scale_button = QPushButton("Ölçeği sil")
         self.scale_label = QLabel("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
         self.scale_label.setWordWrap(True)
-        hint = QLabel(
-            "Çapı bilinen bir pim veya kabloyu (kumpasla ölçülmüş) çerçeveye, ölçülecek "
-            "kabloyla aynı yere ve aynı yüksekliğe koyun, gerçek çapını girin ve ölçeği alın. "
-            "Bu tek noktalı ölçek doğrulanmış kalibrasyon değildir; mm sonuçlar TAHMİNİ olarak "
-            "işaretlenir. Kamera, mesafe veya odak değişirse ölçeği yeniden alın."
-        )
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color: #555;")
         scale_box = QGroupBox("Hızlı Ölçek (tahmini mm)")
         sg = QGridLayout(scale_box)
         sg.addWidget(QLabel("Referans gerçek çapı:"), 0, 0)
@@ -317,7 +485,11 @@ class MainWindow(QMainWindow):
         sg.addWidget(self.scale_button, 1, 0)
         sg.addWidget(self.clear_scale_button, 1, 1)
         sg.addWidget(self.scale_label, 2, 0, 1, 2)
-        sg.addWidget(hint, 3, 0, 1, 2)
+        sg.addWidget(_muted(
+            "Çapı bilinen bir pim veya kabloyu (kumpasla ölçülmüş) çerçeveye, ölçülecek kabloyla aynı yere ve "
+            "aynı yüksekliğe koyun, gerçek çapını girin ve ölçeği alın. Bu tek noktalı ölçek doğrulanmış "
+            "kalibrasyon değildir; mm sonuçlar TAHMİNİ olarak işaretlenir. Kamera, mesafe veya odak değişirse "
+            "ölçeği yeniden alın."), 3, 0, 1, 2)
 
         # --- katalog
         self.expected_combo = QComboBox()
@@ -331,14 +503,6 @@ class MainWindow(QMainWindow):
         self.catalog_label = QLabel("Katalog karşılaştırması için mm ölçek gerekir.")
         self.catalog_label.setWordWrap(True)
         self.catalog_label.setStyleSheet("font-weight: bold;")
-        disclaimer = QLabel(
-            ("Katalog: " + self.catalog.name + f" ({len(self.catalog.entries)} kaynaklı kayıt). "
-             "Yalnızca üretici belgesinden aktarılan veriler; katalog eksiktir. "
-             "Dış çap eşleşmesi kablo tipini kanıtlamaz.")
-            if self.catalog is not None else "Katalog yüklenemedi."
-        )
-        disclaimer.setWordWrap(True)
-        disclaimer.setStyleSheet("color: #555; font-size: 11px;")
         cat_box = QGroupBox("Kablo Kataloğu ile Doğrulama")
         cg = QGridLayout(cat_box)
         cg.addWidget(QLabel("Beklenen kablo:"), 0, 0)
@@ -348,18 +512,18 @@ class MainWindow(QMainWindow):
         cg.addWidget(self.catalog_label, 2, 0, 1, 2)
         cg.addWidget(QLabel("Uyan tiplerin tamamı alttaki Kablo Kataloğu tablosunda yeşil/sarı "
                             "işaretlenir."), 3, 0, 1, 2)
-        cg.addWidget(disclaimer, 4, 0, 1, 2)
+        cg.addWidget(_muted(
+            ("Katalog: " + self.catalog.name + f" ({len(self.catalog.entries)} kaynaklı kayıt). "
+             "Yalnızca üretici belgesinden aktarılan veriler; katalog eksiktir. "
+             "Dış çap eşleşmesi kablo tipini kanıtlamaz.")
+            if self.catalog is not None else "Katalog yüklenemedi."), 4, 0, 1, 2)
 
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
         v.addWidget(scale_box)
         v.addWidget(cat_box)
-        v.addWidget(ai_box)
         v.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(tab)
 
         self.live_check.toggled.connect(self.on_live_toggled)
         self.roi_combo.currentIndexChanged.connect(self.on_roi_changed)
@@ -369,13 +533,93 @@ class MainWindow(QMainWindow):
         self.tol_spin.valueChanged.connect(lambda _: self._update_catalog_check())
         self.rescan_spin.valueChanged.connect(self.controller.set_rescan_interval)
         self.rescan_button.clicked.connect(self.on_rescan)
-        self.ai_check.toggled.connect(self.controller.set_ai_enabled)
-        self.dataset_button.clicked.connect(self.on_add_to_dataset)
-        self.controller.ai_status.connect(self.on_ai_status)
-        self.on_ai_status(self.controller.ai_available, self.controller.ai_message)
+        self.record_button.clicked.connect(self.on_record_measurement)
         self.scale_button.setEnabled(False)
         self.clear_scale_button.setEnabled(False)
-        return scroll
+        return _scroll(tab)
+
+    # ------------------------------------------------------ çalışma alanı
+
+    def on_active_changed(self, sample_id, session_id) -> None:
+        self.history_panel.set_sample(sample_id)
+        self._update_sample_status()
+        self._update_record_enabled()
+
+    def _update_sample_status(self) -> None:
+        self.sample_status.setText("Numune: " + self.project_panel.active_text())
+
+    def _update_record_enabled(self) -> None:
+        ok = (self.project_panel.active_sample is not None and self.live_check.isChecked()
+              and self.last_result is not None and self.state == UiState.OPEN)
+        self.record_button.setEnabled(ok)
+        if hasattr(self, "act_record"):
+            self.act_record.setEnabled(ok)
+
+    def on_record_measurement(self) -> None:
+        """Canlı sonucu kaydeder: tam çözünürlüklü kare yakalanır, PNG + veritabanı kaydı yazılır."""
+        if self.project_panel.active_sample is None:
+            self.on_error("NO_SAMPLE", "Ölçümü kaydetmek için önce bir numune seçin veya oluşturun.")
+            return
+        if self.last_result is None or not self.live_check.isChecked():
+            self.on_error("NO_MEASUREMENT", "Kaydedilecek canlı ölçüm yok; canlı çap analizini açın.")
+            return
+        self._pending_record = True
+        self.controller.capture()
+
+    def _finish_record(self) -> int | None:
+        self._pending_record = False
+        cam = str((self.captured_metadata or {}).get("camera", {}).get("camera_id", ""))
+        session_id = self.project_panel.ensure_session(camera=cam)
+        if session_id is None:
+            return None
+        live = (self.captured_metadata or {}).get("live_analysis") or (
+            self.last_result.as_dict() if self.last_result is not None else {})
+        sample = self.workspace.sample(self.project_panel.active_sample) or {}
+        code = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sample.get("code", "numune"))
+        path = None
+        try:
+            path = self.captures_dir / code / f"{code}_{datetime.now():%Y%m%d_%H%M%S_%f}"[:-3]
+            path = save_png(path.with_suffix(".png"), self.captured_frame,
+                            metadata={"live_analysis": live, "catalog_check": self.captured_catalog_check,
+                                      "sample": sample.get("code"), "session_id": session_id})
+        except ImageSaveError as exc:
+            self.log_event(f"Ölçüm görüntüsü kaydedilemedi: {exc.message_tr}")
+            path = None
+        mid = self.workspace.add_measurement(session_id, live, self.captured_catalog_check,
+                                             str(path) if path else None)
+        self.last_measurement_id = mid
+        self.project_panel.reload()
+        self.history_panel.reload()
+        mm = (live.get("diameter_mm") or {}).get("value")
+        px = (live.get("diameter_px") or {}).get("value")
+        self.log_event(f"Ölçüm {mid} kaydedildi ({self.project_panel.active_text()}): "
+                       + (f"{format_number(mm, 3)} mm" if mm is not None else
+                          f"{format_number(px, 1)} px (mm ölçek yok)" if px is not None else "değer yok"))
+        self.statusBar().showMessage(f"Ölçüm {mid} kaydedildi", 4000)
+        return mid
+
+    def _frame_for_labeling(self):
+        sid = self.project_panel.active_sample
+        s = self.workspace.sample(sid) if sid else None
+        return (self.captured_frame, self.project_panel.active_text(), s["code"] if s else None,
+                f"S{self.project_panel.active_session}" if self.project_panel.active_session else None)
+
+    def _show_saved_image(self, path: str) -> None:
+        from core.image_io import load_image
+
+        try:
+            img = load_image(path)
+        except Exception as exc:
+            self.log_event(f"Görüntü açılamadı: {exc}")
+            return
+        self.capture_view.show_frame(img)
+        self.capture_info.setText(f"Kayıtlı ölçüm görüntüsü: {path}")
+        self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
+
+    def on_verifier_changed(self, model, threshold: float) -> None:
+        self.controller.set_verifier(model, threshold)
+        self.ai_status_label.setText(
+            f"AI doğrulayıcı: açık (eşik {threshold:.2f})" if model is not None else "AI doğrulayıcı: kapalı")
 
     def _connect_controller(self) -> None:
         c = self.controller
@@ -389,6 +633,9 @@ class MainWindow(QMainWindow):
         c.disconnected.connect(self.on_disconnected)
         c.analysis_ready.connect(self.on_analysis)
         c.fps_updated.connect(lambda fps: self.fps_label.setText(f"Okuma hızı: {fps:.1f} FPS"))
+        self.ai_check.toggled.connect(c.set_ai_enabled)
+        c.ai_status.connect(self.on_ai_status)
+        self.on_ai_status(c.ai_available, c.ai_message)
 
     # ------------------------------------------------------------- durum
 
@@ -406,6 +653,15 @@ class MainWindow(QMainWindow):
         self.refresh_props_button.setEnabled(is_open)
         self.probe_res_button.setEnabled(is_open)
         self.save_button.setEnabled(self.captured_frame is not None and not busy)
+        if hasattr(self, "act_scan"):
+            self.act_scan.setEnabled(self.scan_button.isEnabled())
+            self.act_open.setEnabled(self.open_button.isEnabled())
+            self.act_close.setEnabled(is_open)
+            self.act_capture.setEnabled(is_open)
+            self.act_save.setEnabled(self.save_button.isEnabled())
+            self.act_rescan.setEnabled(is_open)
+            self.act_label.setEnabled(self.captured_frame is not None)
+        self._update_record_enabled()
         text = {
             UiState.IDLE: "Kamera kapalı",
             UiState.BUSY: "İşlem sürüyor…",
@@ -543,7 +799,9 @@ class MainWindow(QMainWindow):
         self.controller.set_live_analysis(enabled)
         if not enabled:
             self.diameter_label.setText("—")
+            self.readout_label.setText("—")
             self.detail_label.setText("")
+        self._update_record_enabled()
         self.log_event("Canlı çap analizi " + ("açıldı." if enabled else "kapatıldı."))
 
     def on_roi_changed(self, _index: int) -> None:
@@ -558,6 +816,7 @@ class MainWindow(QMainWindow):
         self.last_result = result
         self.live_view.overlay = result
         self.diameter_label.setText(diameter_text(result))
+        self.readout_label.setText(diameter_text(result))
         lines = [f"Durum: {result.status.message_tr}"]
         if result.kind is not None:
             lines.append(f"Görünüş: {result.kind.label_tr}")
@@ -588,6 +847,7 @@ class MainWindow(QMainWindow):
             self.scan_info.setText(f"Sonraki tarama: {format_number(result.next_scan_s, 1)} sn")
         self._update_objects_list(result)
         self.scale_button.setEnabled(result.diameter_px.value is not None)
+        self._update_record_enabled()
         self._update_catalog_check()
 
     def _update_objects_list(self, result: LiveDiameterResult) -> None:
@@ -612,10 +872,7 @@ class MainWindow(QMainWindow):
         self.log_event("Yeni nesne taraması istendi.")
 
     def on_ai_status(self, available: bool, message: str) -> None:
-        self.ai_check.setEnabled(available)
-        if not available:
-            self.ai_check.setChecked(False)
-        self.ai_label.setText(message)
+        self.ai_panel.set_yolo_status(available, message)
 
     def _fill_expected_combo(self) -> None:
         cur = self.expected_combo.currentData()
@@ -636,6 +893,7 @@ class MainWindow(QMainWindow):
         self.catalog = self.catalog_db.match_catalog()
         self._fill_expected_combo()
         self.catalog_panel.reload(self.catalog)
+        self.project_panel.set_catalog_items(self._catalog_items())
         self.log_event(f"Katalog güncellendi: {len(self.catalog.entries)} kaynaklı kayıt")
         self._update_catalog_check()
 
@@ -656,20 +914,16 @@ class MainWindow(QMainWindow):
         if i >= 0:
             self.expected_combo.setCurrentIndex(i)
             self.tabs.setCurrentIndex(1)
+            self.right_dock.raise_()
 
     def on_add_to_dataset(self):
-        from ai.learned_detector import save_yolo_sample
-
-        if self.captured_frame is None or not self.captured_metadata:
-            self.on_error("NO_CAPTURE", "Önce canlı analiz açıkken bir görüntü yakalayın.")
+        """Yakalanan kareyi AI önerileriyle (onaysız) veri setine ekler; arayüzde etiketleme penceresi kullanılır."""
+        if self.captured_frame is None:
+            self.on_error("NO_CAPTURE", "Önce bir görüntü yakalayın.")
             return None
-        live = self.captured_metadata.get("live_analysis") or {}
-        boxes = [o["bbox_xywh"] for o in live.get("objects", [])]
-        stem = datetime.now().strftime("ornek_%Y%m%d_%H%M%S_%f")[:-3]
-        img, lab = save_yolo_sample(self.dataset_dir, self.captured_frame, boxes, stem)
-        self.log_event(f"Veri setine eklendi: {img.name} ({len(boxes)} nesne etiketi). "
-                       "Etiketleri eğitimden önce kontrol edin.")
-        return img, lab
+        _, text, code, session = self._frame_for_labeling()
+        return self.ai_panel.label_frame(self.captured_frame, sample_code=code, session=session,
+                                         sample_text=text, interactive=False)
 
     def on_take_scale(self) -> None:
         r = self.last_result
@@ -686,6 +940,7 @@ class MainWindow(QMainWindow):
             f"{format_number(r.diameter_px.value, 2)} px). Kimlik: {self.scale.calibration_id}. "
             "TAHMİNİ — doğrulanmamış tek nokta ölçek."
         )
+        self.scale_status.setText(f"Ölçek: {format_number(self.scale.mm_per_px * 1000, 2)} µm/px (TAHMİNİ)")
         self.log_event(f"Hızlı ölçek alındı: {self.scale.calibration_id}, {self.scale.mm_per_px:.6f} mm/px")
 
     def on_clear_scale(self) -> None:
@@ -693,6 +948,7 @@ class MainWindow(QMainWindow):
         self.controller.set_scale(None)
         self.clear_scale_button.setEnabled(False)
         self.scale_label.setText("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
+        self.scale_status.setText("Ölçek: yok")
         self.log_event("Hızlı ölçek silindi.")
 
     def _update_catalog_check(self) -> None:
@@ -727,7 +983,7 @@ class MainWindow(QMainWindow):
     def on_capture_ready(self, frame: np.ndarray, metadata: dict) -> None:
         self.captured_frame = frame
         self.captured_metadata = metadata
-        self.dataset_button.setEnabled(True)
+        self.ai_panel.set_frame_available(True)
         self.captured_catalog_check = (
             self.last_catalog_check.as_dict()
             if self.live_check.isChecked() and self.last_catalog_check is not None
@@ -739,6 +995,8 @@ class MainWindow(QMainWindow):
             f"{w}×{h} px, {metadata.get('timestamp', '')} — kaydedilmedi"
         )
         self.log_event(f"Görüntü yakalandı ({w}×{h}).")
+        if self._pending_record:
+            self._finish_record()
         self._set_state(self.state)
 
     def on_properties(self, props: CameraProperties) -> None:
@@ -790,6 +1048,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt API)
         self.log_event("Uygulama kapanıyor, kamera bırakılıyor…")
         self.controller.shutdown()
+        self.ai_panel.shutdown()
+        self.workspace.close()
         super().closeEvent(event)
 
 
