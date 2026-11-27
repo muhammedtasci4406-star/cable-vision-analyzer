@@ -177,6 +177,7 @@ def synthetic_frame(width: int, height: int, frame_index: int, pattern: str = "s
     """Sentetik kare: "side" = açık zeminde koyu yatay bant (kablo silüeti),
     "round" = koyu zeminde açık daire ve iç boşluk (uç kesit),
     "ring" = gri kâğıt üzerinde gölgeli metal yüzük, "section" = 4 damarlı (3+1) kablo uç kesiti,
+    "print" = kılıf baskısı yazılı kablo (``ocr.synthetic``),
     "spiral"/"braid" = sargılı kablo yan görünüşü
     (``winding.synthetic``). Ölçüm amaçlı değildir."""
     offset = int((height / 10) * np.sin(frame_index / 15.0))
@@ -189,6 +190,13 @@ def synthetic_frame(width: int, height: int, frame_index: int, pattern: str = "s
 
             _WOUND_CACHE[key] = render_cross_section(4, outer_d=0.6 * height, width=width, height=height,
                                                      n_reduced=1, seed=3)[0]
+        frame = _WOUND_CACHE[key].copy()
+    elif pattern == "print":
+        key = (width, height, "print")
+        if key not in _WOUND_CACHE:
+            from ocr.synthetic import render_print
+
+            _WOUND_CACHE[key] = render_print(width=width, height=height, angle_deg=3.0)
         frame = _WOUND_CACHE[key].copy()
     elif pattern == "ring":
         # gri kâğıt üzerinde parlak metal yüzük + gölge (zor durum; ölçüm amaçlı değildir)

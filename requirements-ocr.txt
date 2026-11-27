@@ -1,0 +1,15 @@
+# Kılıf baskısı okuma (OCR) için isteğe bağlı paketler. Uygulama bunlar olmadan da çalışır;
+# OCR bölümü yalnızca "motor kurulu değil" mesajı gösterir.
+#
+# rapidocr-onnxruntime kendi bağımlılığı olarak opencv-python (GUI'li) çeker; bu PyQt5 ile
+# çakışır. Bu yüzden iki adımda kurun:
+#   pip install -r requirements-ocr.txt
+#   pip install --no-deps rapidocr-onnxruntime==1.2.3
+# Test edilen sürümler: rapidocr-onnxruntime 1.2.3, onnxruntime 1.29 (modeller pakette gelir,
+# internet gerekmez).
+onnxruntime>=1.17
+pyclipper>=1.3
+Shapely>=2.0
+PyYAML>=6.0
+six>=1.16
+Pillow>=10.0

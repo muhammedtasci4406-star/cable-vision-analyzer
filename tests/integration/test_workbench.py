@@ -183,3 +183,27 @@ def test_cross_section_analysis_from_fake_camera(qtbot, tmp_path):
         assert "section" in win.analysis_panel.results
     finally:
         ctrl.shutdown(3000)
+
+
+def test_print_ocr_analysis_from_fake_camera(qtbot, tmp_path):
+    factory = FakeCameraFactory({0: FakeDevice(width=960, height=540, pattern="print")})
+    paths = PathsConfig(results_dir=tmp_path / "results", captures_dir=tmp_path / "results" / "captures",
+                        logs_dir=tmp_path / "logs", dataset_dir=tmp_path / "dataset", models_dir=tmp_path / "models")
+    ctrl = CameraController(CAM_CFG, factory, grab_interval_ms=10)
+    ctrl.start()
+    try:
+        win = MainWindow(ctrl, replace(DEFAULT_CONFIG, camera=CAM_CFG, paths=paths))
+        qtbot.addWidget(win)
+        win.show()
+        _open_live(qtbot, win)
+        win.on_capture()
+        qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
+        # motor kurulu olmasa da akış çalışsın diye sabit çıktı veren motor
+        win.analysis_panel.print_engine = lambda img: [("HES KABLO N2XY 4x16 0,6/1 kV", 0.9, None)]
+        win.analysis_panel.print_button.click()
+        res = win.analysis_panel.last_print
+        assert res is not None and res.info.family == "N2XY"
+        assert "Aile: N2XY" in win.analysis_panel.print_label.text()
+        assert "print" in win.analysis_panel.results
+    finally:
+        ctrl.shutdown(3000)
