@@ -96,7 +96,8 @@ def test_no_camera_found_shows_warning(qtbot, tmp_path):
     ctrl = CameraController(CAM_CFG, FakeCameraFactory({}), grab_interval_ms=10)
     ctrl.start()
     try:
-        win = MainWindow(ctrl, DEFAULT_CONFIG)
+        win = MainWindow(ctrl, replace(DEFAULT_CONFIG, paths=PathsConfig(
+            results_dir=tmp_path, captures_dir=tmp_path / "c", logs_dir=tmp_path / "l")))
         qtbot.addWidget(win)
         win.on_scan()
         qtbot.waitUntil(lambda: win.state == UiState.IDLE, timeout=3000)
@@ -157,10 +158,17 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     win.catalog_panel.only_matches.setChecked(True)
     assert set(win.catalog_panel.visible_ids()) == set(win.catalog_panel._match)
     # Katalog → ölçüm: uygun ve uygun olmayan beklenen tip
-    nym = win.expected_combo.findData("NYM_5X1-5")      # ~9,6–11,2 mm
-    nya = win.expected_combo.findData("NYA_1X1-5")      # 2,6–3,2 mm
+    ok_id = "HES_KABLO_N2XY_1X25_0-6_1_KV"      # HES föyü: yaklaşık 10,5 mm
+    bad_id = "HES_KABLO_N2XY_4X16_0-6_1_KV"     # HES föyü: yaklaşık 20,5 mm
+    nym = win.expected_combo.findData(ok_id)
+    nya = win.expected_combo.findData(bad_id)
+    assert nym > 0 and nya > 0
     win.expected_combo.setCurrentIndex(nya)
     assert "UYGUN DEĞİL" in win.catalog_label.text()
+    # ayrı bildirim mekanizması: uyumsuzluk ve kesit görüntüsü yok uyarıları
+    codes = {r["code"] for r in win.notifications.history()}
+    assert {"NO_SECTION", "EXPECTED_INCONSISTENT", "ESTIMATED_SCALE"} <= codes
+    assert "Bildirimler" in win.bottom_tabs.tabText(1)
     win.expected_combo.setCurrentIndex(nym)
     qtbot.waitUntil(lambda: "UYGUN —" in win.catalog_label.text() or "SINIRDA" in win.catalog_label.text(),
                     timeout=3000)
@@ -171,7 +179,7 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     path = win.on_save()
     meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     assert meta["live_analysis"]["diameter_mm"]["status"] == "LOW_CONFIDENCE"
-    assert meta["catalog_check"]["expected_id"] == "NYM_5X1-5"
+    assert meta["catalog_check"]["expected_id"] == ok_id
 
     win.clear_scale_button.click()
     qtbot.waitUntil(lambda: win.last_result.diameter_mm.value is None, timeout=3000)

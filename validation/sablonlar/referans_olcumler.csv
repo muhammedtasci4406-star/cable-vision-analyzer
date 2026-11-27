@@ -1,0 +1,5 @@
+﻿numune_id;nicelik;deger;alet;cozunurluk;tekrar;olcen;damar_no
+# nicelik: dis_cap | damar_cap | damar_sayisi. Her nicelik en az 3 tekrar, farklı konumlardan.
+# ÖRNEK: N001;dis_cap;20,62;mikrometre;0,01;1;erbatur;
+# ÖRNEK: N001;damar_cap;6,10;kumpas;0,02;1;erbatur;1
+# ÖRNEK: N001;damar_sayisi;4;sayim;;1;erbatur;

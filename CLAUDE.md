@@ -27,7 +27,12 @@
 * `ai/learned_detector.py`: AI yalnızca aday konum önerir, çapı asla vermez; model yoksa `MODEL_UNAVAILABLE` + klasik yöntem.
   `ultralytics` yalnızca `requirements-ml.txt`'te (eğitim için), çalışma zamanında gerekmez.
 * Katalog tablosunda `ResizeToContents` kullanma: canlı vurgulamada GUI'yi ve GIL'i kilitleyip kamera iş parçacığını yavaşlatıyordu.
-* `catalog/data/kablo_katalogu_tr.json`: değerler nominal/doğrulanmamış (`verified=false`); kaynak belge olmadan `true` yapma.
+* Katalog = SQLite (`catalog/catalog_db.py`), tohum `catalog/data/kaynakli/*.csv`. Kullanıcı kuralı (27.11.2026):
+  tahmini/hafızadan ölçü ASLA katalog verisi olarak kaydedilmez; belgede olmayan alan NULL = "VERİ YOK";
+  ölçü içeren kayıt üretici + teknik doküman + veri kaynağı olmadan reddedilir; kayıtlar üreticiye özeldir.
+  `catalog/data/arsiv/*HAFIZADAN_KAYNAKSIZ*` kullanılmaz. Eşleşme toleransı (±%5/0,3 mm) bir varsayımdır, veri değil.
+* Bildirimler `notifications/` (Qt'siz çekirdek + `interface/notification_panel.py`); aynı durum tekrar gönderilmez.
+* Doğrulama: `validation/` — bölme her zaman fiziksel numune düzeyinde (veri sızıntısı yok).
 
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,

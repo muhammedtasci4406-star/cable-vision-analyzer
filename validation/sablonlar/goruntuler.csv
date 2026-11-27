@@ -1,0 +1,3 @@
+﻿goruntu_id;numune_id;dosya;gorunus;oturum;konum
+# gorunus: YAN | KESIT. oturum: aynı ışık/mesafe/kamera ile arka arkaya çekilenler aynı oturum.
+# ÖRNEK: G0001;N001;results/captures/N001_yan_1.png;YAN;O1;orta

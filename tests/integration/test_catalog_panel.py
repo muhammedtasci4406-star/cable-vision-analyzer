@@ -1,47 +1,78 @@
-"""Katalog tablosu: arama, kategori, ölçüme uyanlar, çift tık."""
+"""Katalog ekranı: SQLite kayıtları, arama, kategori, ölçüme uyanlar, ayrıntı, içe/dışa aktarma."""
 
 from __future__ import annotations
 
-from catalog.cable_catalog import load_catalog
+import pytest
+
+from catalog.catalog_db import CatalogDB
+from catalog.schema import VERI_YOK
 from core.status import MeasurementStatus
 from core.types import MeasuredValue
-from interface.catalog_panel import COLUMNS, CatalogPanel
+from interface.catalog_panel import COL_SCORE, COLUMNS, CatalogPanel
 from measurement.catalog_check import check_against_catalog
 
+N2XY_4X16 = "HES_KABLO_N2XY_4X16_0-6_1_KV"
 
-def _panel(qtbot):
-    p = CatalogPanel(load_catalog())
+
+@pytest.fixture
+def panel(qtbot):
+    db = CatalogDB()
+    db.load_seed()
+    p = CatalogPanel(db, db.match_catalog())
     qtbot.addWidget(p)
     return p
 
 
-def test_all_entries_shown_and_search(qtbot):
-    p = _panel(qtbot)
-    n = p.table.rowCount()
-    assert n == len(p.catalog.entries) and len(COLUMNS) == p.table.columnCount()
-    assert len(p.visible_ids()) == n
-    p.search.setText("nym 3×2,5")
+def test_all_records_shown_search_and_filters(panel):
+    p = panel
+    assert p.table.rowCount() == p.db.count() > 100 and p.table.columnCount() == len(COLUMNS)
+    p.search.setText("n2xy 4×16")
     ids = p.visible_ids()
-    assert "NYM_3X2-5" in ids and all(i.startswith("NYM") for i in ids)
+    assert N2XY_4X16 in ids and all("N2XY" in i for i in ids)
     p.search.setText("")
-    idx = p.category.findData("haberlesme_koaksiyel")
-    p.category.setCurrentIndex(idx)
-    assert p.visible_ids() and all("KOAKSIYEL" in i for i in p.visible_ids())
+    p.category.setCurrentIndex(p.category.findData("ORTA_GERILIM"))
+    assert p.visible_ids() == []          # henüz kaynaklı OG kaydı yok
+    p.category.setCurrentIndex(0)
+    p.manufacturer.setCurrentIndex(p.manufacturer.findData("HES Kablo"))
+    assert len(p.visible_ids()) == p.db.count()
+    assert "Henüz kaynaklı verisi olmayan aileler" in p.coverage_label.text() and "NYM" in p.coverage_label.text()
 
 
-def test_highlight_matches_and_double_click(qtbot):
-    p = _panel(qtbot)
-    measured = MeasuredValue(10.3, "mm", MeasurementStatus.LOW_CONFIDENCE, "test", expanded_uncertainty=0.1, coverage_factor=2.0, calibration_id="CAL-T")
-    res = check_against_catalog(measured, p.catalog, expected_id="NYM_5X1-5", max_candidates=10_000)
+def test_details_show_veri_yok_and_source(panel):
+    html = panel.details_html(N2XY_4X16)
+    assert VERI_YOK in html                       # damar çapı vb. föyde yok
+    assert "hes.com.tr" in html and "20,5" in html
+
+
+def test_highlight_scores_and_double_click(qtbot, panel):
+    p = panel
+    measured = MeasuredValue(20.5, "mm", MeasurementStatus.LOW_CONFIDENCE, "test", expanded_uncertainty=0.1,
+                             coverage_factor=2.0, calibration_id="CAL-T")
+    res = check_against_catalog(measured, p.catalog, expected_id=N2XY_4X16, max_candidates=10_000)
     p.set_check_result(res)
-    assert p._match and "NYM_5X1-5" in p._match
+    assert N2XY_4X16 in p._match
     p.only_matches.setChecked(True)
     assert set(p.visible_ids()) == set(p._match)
-    assert str(len(p._match)) in p.count_label.text()
-    row = next(r for r in range(p.table.rowCount()) if p._row_id(r) == "NYM_5X1-5")
+    row = next(r for r in range(p.table.rowCount()) if p._row_id(r) == N2XY_4X16)
     assert p.table.item(row, 0).font().bold()
+    assert p.table.item(row, COL_SCORE).text() == "%100"
     with qtbot.waitSignal(p.expected_selected) as sig:
         p._on_double_click(row, 0)
-    assert sig.args == ["NYM_5X1-5"]
+    assert sig.args == [N2XY_4X16]
     p.set_check_result(None)
     assert p._match == {}
+
+
+def test_import_export_roundtrip(qtbot, panel, tmp_path):
+    p = panel
+    xlsx = p.export_file(tmp_path / "k.xlsx")
+    csvp = p.export_file(tmp_path / "k.csv")
+    assert xlsx.exists() and VERI_YOK in csvp.read_text(encoding="utf-8-sig")
+    db2 = CatalogDB()
+    p2 = CatalogPanel(db2, db2.match_catalog())
+    qtbot.addWidget(p2)
+    with qtbot.waitSignal(p2.catalog_changed):
+        n, errors = p2.import_file(xlsx)
+    assert errors == [] and n == p.db.count()
+    assert db2.get(N2XY_4X16)["outer_diameter_mm"] == 20.5
+    assert db2.get(N2XY_4X16)["conductor_diameter_mm"] is None     # VERİ YOK geri NULL olur

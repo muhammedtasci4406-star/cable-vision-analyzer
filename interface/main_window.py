@@ -42,10 +42,14 @@ from camera.camera_worker import CameraController
 from config import SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
 from core.errors import ImageSaveError
 from core.image_io import save_png
-from catalog.cable_catalog import Catalog, CatalogError, load_catalog
+from catalog.cable_catalog import Catalog
+from catalog.catalog_db import CatalogDB, open_default_db
 from image_processing.live_diameter import LiveDiameterResult, ScaleCalibration
 from interface.camera_widget import ImageView, diameter_text, format_number
 from interface.catalog_panel import CatalogPanel
+from interface.notification_panel import DesktopNotifier, NotificationPanel
+from notifications.center import NotificationCenter
+from notifications.rules import notifications_for
 from measurement.catalog_check import CatalogCheckResult, check_against_catalog
 
 log = logging.getLogger(__name__)
@@ -83,11 +87,14 @@ class MainWindow(QMainWindow):
         self.last_catalog_check: CatalogCheckResult | None = None
         self.scale: ScaleCalibration | None = None
         self._candidate_ids: tuple[str, ...] = ()
+        self.catalog_db: CatalogDB | None = None
+        self.catalog: Catalog | None = None
         try:
-            self.catalog: Catalog | None = load_catalog(getattr(config, "catalog_path", None))
-        except CatalogError as exc:
-            self.catalog = None
-            log.error("Katalog yüklenemedi: %s", exc)
+            self.catalog_db = open_default_db(config.paths.catalog_db_path())
+            self.catalog = self.catalog_db.match_catalog()
+        except Exception as exc:  # katalog olmadan da kamera çalışmalı
+            log.error("Katalog veritabanı açılamadı: %s", exc)
+        self.notifications = NotificationCenter(config.paths.notifications_db_path())
 
         self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Kamera Prototipi (Faz 1)")
         self._build_ui()
@@ -175,13 +182,20 @@ class MainWindow(QMainWindow):
         cap_col.addWidget(QLabel("Son yakalanan kare (tam çözünürlük kaydedilir):"))
         cap_col.addWidget(self.capture_view, 1)
         cap_col.addWidget(self.capture_info)
-        self.catalog_panel = CatalogPanel(self.catalog)
+        self.catalog_panel = CatalogPanel(self.catalog_db, self.catalog)
         self.catalog_panel.expected_selected.connect(self.select_expected)
+        self.catalog_panel.catalog_changed.connect(self.on_catalog_changed)
+        self.desktop_notifier = DesktopNotifier(self)
+        self.notification_panel = NotificationPanel(self.notifications, self.desktop_notifier)
+        self.notifications.subscribe(self._on_notification)
+        self._unread = 0
         right_bottom = QTabWidget()
         right_bottom.addTab(self.catalog_panel, "Kablo Kataloğu")
+        right_bottom.addTab(self.notification_panel, "Bildirimler")
         right_bottom.addTab(cap_page, "Yakalanan Kare")
         right_bottom.addTab(self.log_view, "Olay Günlüğü")
         self.bottom_tabs = right_bottom
+        right_bottom.currentChanged.connect(self._on_bottom_tab)
 
         splitter = QSplitter(Qt.Vertical)
         splitter.addWidget(self.live_view)
@@ -307,12 +321,7 @@ class MainWindow(QMainWindow):
 
         # --- katalog
         self.expected_combo = QComboBox()
-        self.expected_combo.addItem("— Beklenen kablo seçilmedi —", None)
-        if self.catalog is not None:
-            for e in sorted(self.catalog.entries, key=lambda e: e.designation):
-                self.expected_combo.addItem(
-                    f"{e.designation}  ({format_number(e.outer_diameter_min_mm, 1)}–"
-                    f"{format_number(e.outer_diameter_max_mm, 1)} mm)", e.id)
+        self._fill_expected_combo()
         self.tol_spin = QDoubleSpinBox()
         self.tol_spin.setRange(0.0, 5.0)
         self.tol_spin.setDecimals(2)
@@ -323,9 +332,9 @@ class MainWindow(QMainWindow):
         self.catalog_label.setWordWrap(True)
         self.catalog_label.setStyleSheet("font-weight: bold;")
         disclaimer = QLabel(
-            ("Katalog: " + self.catalog.name + f" (v{self.catalog.version}, "
-             f"{len(self.catalog.entries)} giriş). Değerler nominal/yaklaşıktır ve eksiksiz değildir; "
-             "kabul için üretici veri sayfası esas alınmalıdır. Dış çap eşleşmesi kablo tipini kanıtlamaz.")
+            ("Katalog: " + self.catalog.name + f" ({len(self.catalog.entries)} kaynaklı kayıt). "
+             "Yalnızca üretici belgesinden aktarılan veriler; katalog eksiktir. "
+             "Dış çap eşleşmesi kablo tipini kanıtlamaz.")
             if self.catalog is not None else "Katalog yüklenemedi."
         )
         disclaimer.setWordWrap(True)
@@ -608,6 +617,40 @@ class MainWindow(QMainWindow):
             self.ai_check.setChecked(False)
         self.ai_label.setText(message)
 
+    def _fill_expected_combo(self) -> None:
+        cur = self.expected_combo.currentData()
+        self.expected_combo.blockSignals(True)
+        self.expected_combo.clear()
+        self.expected_combo.addItem("— Beklenen kablo seçilmedi —", None)
+        if self.catalog is not None:
+            for e in sorted(self.catalog.entries, key=lambda e: e.designation):
+                self.expected_combo.addItem(
+                    f"{e.designation}  ({format_number(e.outer_diameter_min_mm, 1)}–"
+                    f"{format_number(e.outer_diameter_max_mm, 1)} mm)", e.id)
+        self.expected_combo.setCurrentIndex(max(self.expected_combo.findData(cur), 0))
+        self.expected_combo.blockSignals(False)
+
+    def on_catalog_changed(self) -> None:
+        if self.catalog_db is None:
+            return
+        self.catalog = self.catalog_db.match_catalog()
+        self._fill_expected_combo()
+        self.catalog_panel.reload(self.catalog)
+        self.log_event(f"Katalog güncellendi: {len(self.catalog.entries)} kaynaklı kayıt")
+        self._update_catalog_check()
+
+    def _on_notification(self, n) -> None:
+        self.log_event(n.text)
+        idx = self.bottom_tabs.indexOf(self.notification_panel)
+        if self.bottom_tabs.currentIndex() != idx:
+            self._unread += 1
+            self.bottom_tabs.setTabText(idx, f"Bildirimler ({self._unread})")
+
+    def _on_bottom_tab(self, i: int) -> None:
+        if i == self.bottom_tabs.indexOf(self.notification_panel):
+            self._unread = 0
+            self.bottom_tabs.setTabText(i, "Bildirimler")
+
     def select_expected(self, entry_id: str) -> None:
         i = self.expected_combo.findData(entry_id)
         if i >= 0:
@@ -675,6 +718,8 @@ class MainWindow(QMainWindow):
         if self.catalog_label.styleSheet() != style:      # stil değişimi pahalıdır
             self.catalog_label.setStyleSheet(style)
         self.catalog_panel.set_check_result(res)
+        for n in notifications_for(self.last_result, res):
+            self.notifications.publish(n)
 
     def on_frame(self, frame: np.ndarray) -> None:
         self.live_view.show_frame(frame)

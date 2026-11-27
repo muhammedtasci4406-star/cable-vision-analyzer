@@ -1,9 +1,13 @@
-"""Kablo referans kataloğu (dış çap aralıkları).
+"""Eşleştirme için kullanılan katalog veri türleri ve eski JSON okuyucu.
 
-Veri: ``catalog/data/kablo_katalogu_tr.json``. Değerler nominal/yaklaşıktır
-ve kaynak belgelerle doğrulanmamıştır (``verified=false``); ayrıntı için
-dosyadaki ``disclaimer`` alanına bakın. Kullanıcı kendi üretici veri
-sayfalarıyla girişleri güncelleyebilir veya yeni giriş ekleyebilir.
+Uygulamanın asıl kataloğu SQLite veritabanıdır (``catalog/catalog_db.py``); bu
+modüldeki ``Catalog``/``CatalogEntry`` türleri ölçüm-katalog karşılaştırmasında
+kullanılır ve ``CatalogDB.match_catalog()`` ile üretilir.
+
+ARŞİV: ``catalog/data/arsiv/kablo_katalogu_tr_HAFIZADAN_KAYNAKSIZ.json`` hafızadan
+derlenmiş, kaynaksız 102 kayıttır. Kullanıcının "tahmini değer gerçek katalog verisi
+gibi kaydedilmez" kuralı (27.11.2026) nedeniyle uygulamada KULLANILMAZ; yalnızca
+geçmiş kaydı ve JSON okuyucunun testleri için durur.
 """
 
 from __future__ import annotations
@@ -14,7 +18,8 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-DEFAULT_CATALOG_PATH = Path(__file__).resolve().parent / "data" / "kablo_katalogu_tr.json"
+LEGACY_CATALOG_PATH = Path(__file__).resolve().parent / "data" / "arsiv" / "kablo_katalogu_tr_HAFIZADAN_KAYNAKSIZ.json"
+DEFAULT_CATALOG_PATH = LEGACY_CATALOG_PATH   # geriye uyumluluk (yalnız testler)
 
 
 class CatalogError(ValueError):
@@ -36,6 +41,8 @@ class CatalogEntry:
     outer_diameter_max_mm: float
     range_source: str
     verified: bool
+    manufacturer: str = ""
+    source: str = ""
 
 
 @dataclass(frozen=True)
@@ -86,7 +93,3 @@ def export_csv(catalog: Catalog, path: str | os.PathLike[str]) -> Path:
     return path
 
 
-if __name__ == "__main__":
-    out = DEFAULT_CATALOG_PATH.with_suffix(".csv")
-    export_csv(load_catalog(), out)
-    print(f"CSV yazıldı: {out}")

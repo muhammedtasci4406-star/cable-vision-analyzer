@@ -62,6 +62,24 @@ class Candidate:
     entry: CatalogEntry
     deviation_from_nominal_mm: float
     fully_inside: bool
+    score: float = 0.0          # çap tutarlılık skoru 0–1 (olasılık DEĞİL; bkz. diameter_consistency_score)
+
+
+def diameter_consistency_score(measured_mm: float, u_mm: float, entry: CatalogEntry) -> float:
+    """Ölçülen dış çapın bir katalog kaydıyla **yalnızca çap bakımından** tutarlılığı (0–1).
+
+    skor = exp(-½·(Δ/σ)²); Δ = ölçüm − nominal, σ² = (U/2)² + (yarı aralık/2)².
+    Ölçüm nominale eşitse 1; aralık sınırında (U=0 iken) ≈ 0,14. %80 skor,
+    sapmanın yaklaşık 0,67σ olduğu anlamına gelir. Bu bir sınıflandırma olasılığı
+    değildir: aynı çaptaki başka kablolar da yüksek skor alır. Eşiğin (ör. %80)
+    gerçek başarısı ``validation`` modülüyle test verisinde ölçülmelidir.
+    """
+    import math
+
+    half = max((entry.outer_diameter_max_mm - entry.outer_diameter_min_mm) / 2, 1e-6)
+    sigma = math.sqrt((max(u_mm, 0.0) / 2) ** 2 + (half / 2) ** 2)
+    d = measured_mm - entry.outer_diameter_nominal_mm
+    return float(math.exp(-0.5 * (d / sigma) ** 2))
 
 
 @dataclass(frozen=True)
@@ -86,7 +104,7 @@ class CatalogCheckResult:
     def as_dict(self) -> dict:
         return {
             "match_status": self.match_status.value,
-            "candidates": [{"id": c.entry.id, "designation": c.entry.designation,
+            "candidates": [{"id": c.entry.id, "designation": c.entry.designation, "score": round(c.score, 4),
                             "range_mm": [c.entry.outer_diameter_min_mm, c.entry.outer_diameter_max_mm],
                             "deviation_from_nominal_mm": round(c.deviation_from_nominal_mm, 3),
                             "fully_inside": c.fully_inside} for c in self.candidates],
@@ -136,8 +154,10 @@ def check_against_catalog(
     for e in catalog.entries:
         if hi >= e.outer_diameter_min_mm and lo <= e.outer_diameter_max_mm:
             cands.append(Candidate(e, v - e.outer_diameter_nominal_mm,
-                                   lo >= e.outer_diameter_min_mm and hi <= e.outer_diameter_max_mm))
-    cands.sort(key=lambda c: (not c.fully_inside, abs(c.deviation_from_nominal_mm)))
+                                   lo >= e.outer_diameter_min_mm and hi <= e.outer_diameter_max_mm,
+                                   diameter_consistency_score(v, u, e)))
+    cands.sort(key=lambda c: (-round(c.score, 6), c.entry.id != expected_id, not c.fully_inside,
+                              abs(c.deviation_from_nominal_mm)))
     if not cands:
         ms = CatalogMatchStatus.NO_MATCH
     elif len(cands) == 1:

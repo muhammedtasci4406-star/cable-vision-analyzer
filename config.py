@@ -68,6 +68,15 @@ class PathsConfig:
     results_dir: Path = PROJECT_ROOT / "results"
     captures_dir: Path = PROJECT_ROOT / "results" / "captures"
     logs_dir: Path = PROJECT_ROOT / "logs"
+    catalog_db: Path | None = None          # None → results_dir / "kablo_katalogu.sqlite"
+    notifications_db: Path | None = None    # None → results_dir / "bildirim_gecmisi.sqlite"
+
+    def catalog_db_path(self) -> Path:
+        return Path(self.catalog_db) if self.catalog_db else Path(self.results_dir) / "kablo_katalogu.sqlite"
+
+    def notifications_db_path(self) -> Path:
+        return (Path(self.notifications_db) if self.notifications_db
+                else Path(self.results_dir) / "bildirim_gecmisi.sqlite")
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@ USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsün
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
 **Mevcut durum: Faz 1 — kamera prototipi + canlı çap ön ölçümü (yuvarlak nesne/yüzük tespiti,
-2 sn'de bir yeniden tarama, isteğe bağlı AI) ve kablo kataloğu tablosu.**
+2 sn'de bir yeniden tarama, isteğe bağlı AI) ve SQLite kablo kataloğu (yalnızca kaynaklı veri), ayrı bildirim sistemi, numune doğrulama altyapısı.**
 Doğrulanmış kalibrasyon (Faz 2) henüz yok. Canlı çap piksel olarak ölçülür; mm yalnızca
 "hızlı ölçek" alınırsa ve **TAHMİNİ** etiketiyle gösterilir. Ayrıntı:
 `docs/CANLI_CAP_VE_KATALOG.md` ve `docs/YUVARLAK_NESNE_VE_AI.md`.
@@ -52,7 +52,9 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/TEST_PLANI.md` — faz bazlı test planı
 * `docs/CANLI_CAP_VE_KATALOG.md` — canlı çap analizi, hızlı ölçek, kablo kataloğu ve iki yönlü doğrulama
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
-* `catalog/data/kablo_katalogu_tr.json` / `.csv` — kablo dış çap kataloğu (nominal, doğrulanmamış)
+* `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `catalog/data/kaynakli/*.csv` — üretici föylerinden aktarılan kayıtlar (veritabanının tohumu)
+* `validation/sablonlar/` — numune / referans ölçüm / görüntü / sonuç şablonları; rapor: `python -m tools.evaluate_validation <klasör>`
 * `PROJE_GEREKSINIMLERI.md` — ilk gereksinim taslağı (şartname v1.0 kararları önceliklidir)
 
 ## Test edilen sürümler
