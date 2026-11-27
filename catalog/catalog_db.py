@@ -268,7 +268,8 @@ class CatalogDB:
                 category=p["main_category"], outer_diameter_nominal_mm=nominal,
                 outer_diameter_min_mm=lo, outer_diameter_max_mm=hi, range_source=src,
                 verified=p["verification"] != Verification.KAYNAKTAN_AKTARILDI.value,
-                manufacturer=p["manufacturer"] or "", source=p["data_source"] or ""))
+                manufacturer=p["manufacturer"] or "", source=p["data_source"] or "",
+                core_count=p["core_count"], cross_section_mm2=p["cross_section_mm2"]))
         return Catalog(
             name="Kaynaklı kablo kataloğu (SQLite)", version=f"şema {SCHEMA_VERSION}",
             disclaimer=("Yalnızca üretici belgesinden aktarılan kayıtlar. Katalog henüz eksiklidir; "

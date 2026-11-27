@@ -60,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         factory = FakeCameraFactory(
             {0: FakeDevice(), 1: FakeDevice(width=640, height=480, pattern="round"),
              2: FakeDevice(width=1280, height=720, pattern="ring"),
-             3: FakeDevice(width=1280, height=720, pattern="braid")}
+             3: FakeDevice(width=1280, height=720, pattern="braid"),
+             4: FakeDevice(width=1280, height=720, pattern="section")}
         )
         cam_config = replace(config.camera, backends=("FAKE",))
         controller = CameraController(cam_config, factory, grab_interval_ms=33)

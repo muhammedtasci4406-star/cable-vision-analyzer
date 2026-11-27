@@ -43,6 +43,8 @@ class CatalogEntry:
     verified: bool
     manufacturer: str = ""
     source: str = ""
+    core_count: int | None = None            # kaynaklı kayıtta varsa (yoksa None = VERİ YOK)
+    cross_section_mm2: float | None = None
 
 
 @dataclass(frozen=True)

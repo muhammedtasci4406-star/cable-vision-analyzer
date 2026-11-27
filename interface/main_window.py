@@ -219,6 +219,8 @@ class MainWindow(QMainWindow):
         self.analysis_panel = AnalysisPanel()
         self.analysis_panel.frame_provider = lambda: self.captured_frame
         self.analysis_panel.scale_provider = self._scale_for
+        self.analysis_panel.catalog_provider = lambda: self.catalog
+        self.analysis_panel.expected_cores_provider = self._expected_cores
         self.tabs.addTab(_scroll(self.analysis_panel), "Analiz")
         self.tabs.setMinimumWidth(430)
 
@@ -630,6 +632,11 @@ class MainWindow(QMainWindow):
         self.capture_view.show_frame(img)
         self.capture_info.setText(f"Kayıtlı ölçüm görüntüsü: {path}")
         self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
+
+    def _expected_cores(self) -> int | None:
+        eid = self.expected_combo.currentData()
+        e = self.catalog.get(eid) if (eid and self.catalog is not None) else None
+        return getattr(e, "core_count", None) if e is not None else None
 
     def _scale_for(self, kind: str):
         """Analiz için ölçek (mm/px, kimlik); yalnızca aynı görünüşte alınmışsa."""

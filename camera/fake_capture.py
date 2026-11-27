@@ -176,11 +176,20 @@ def _wound_frame(width: int, height: int, kind: str) -> np.ndarray:
 def synthetic_frame(width: int, height: int, frame_index: int, pattern: str = "side") -> np.ndarray:
     """Sentetik kare: "side" = açık zeminde koyu yatay bant (kablo silüeti),
     "round" = koyu zeminde açık daire ve iç boşluk (uç kesit),
-    "ring" = gri kâğıt üzerinde gölgeli metal yüzük, "spiral"/"braid" = sargılı kablo yan görünüşü
+    "ring" = gri kâğıt üzerinde gölgeli metal yüzük, "section" = 4 damarlı (3+1) kablo uç kesiti,
+    "spiral"/"braid" = sargılı kablo yan görünüşü
     (``winding.synthetic``). Ölçüm amaçlı değildir."""
     offset = int((height / 10) * np.sin(frame_index / 15.0))
     if pattern in ("spiral", "braid", "cross"):
         frame = _wound_frame(width, height, pattern)
+    elif pattern == "section":
+        key = (width, height, "section")
+        if key not in _WOUND_CACHE:
+            from cross_section.synthetic import render_cross_section
+
+            _WOUND_CACHE[key] = render_cross_section(4, outer_d=0.6 * height, width=width, height=height,
+                                                     n_reduced=1, seed=3)[0]
+        frame = _WOUND_CACHE[key].copy()
     elif pattern == "ring":
         # gri kâğıt üzerinde parlak metal yüzük + gölge (zor durum; ölçüm amaçlı değildir)
         rng = np.random.default_rng(frame_index)

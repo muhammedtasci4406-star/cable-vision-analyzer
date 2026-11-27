@@ -161,3 +161,25 @@ def test_winding_analysis_tab_captures_and_records(qtbot, braid_bench):
     win.on_capture()
     qtbot.waitUntil(lambda: win.captured_frame is not frame, timeout=3000)
     assert win.analysis_panel.results == {}
+
+
+def test_cross_section_analysis_from_fake_camera(qtbot, tmp_path):
+    factory = FakeCameraFactory({0: FakeDevice(width=960, height=540, pattern="section")})
+    paths = PathsConfig(results_dir=tmp_path / "results", captures_dir=tmp_path / "results" / "captures",
+                        logs_dir=tmp_path / "logs", dataset_dir=tmp_path / "dataset", models_dir=tmp_path / "models")
+    ctrl = CameraController(CAM_CFG, factory, grab_interval_ms=10)
+    ctrl.start()
+    try:
+        win = MainWindow(ctrl, replace(DEFAULT_CONFIG, camera=CAM_CFG, paths=paths))
+        qtbot.addWidget(win)
+        win.show()
+        _open_live(qtbot, win)
+        win.on_capture()
+        qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
+        win.analysis_panel.section_button.click()
+        res = win.analysis_panel.last_section
+        assert res is not None and res.n_cores == 4
+        assert "Damar sayısı: 4" in win.analysis_panel.section_label.text()
+        assert "section" in win.analysis_panel.results
+    finally:
+        ctrl.shutdown(3000)
