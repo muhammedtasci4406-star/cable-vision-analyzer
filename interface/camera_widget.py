@@ -96,6 +96,17 @@ def format_number(value: float, digits: int) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _mv_text(px, mm, label: str) -> str:
+    text = f"{label}{format_number(px.value, 1)} px"
+    if mm is not None and mm.value is not None:
+        text += f" = {format_number(mm.value, 2)} mm"
+        # Tek noktalı (TAHMİNİ) ölçekte ± yalnızca kenar saçılımıdır, ölçek hatasını
+        # içermez; ekranda göstermek yanıltıcı olur. Doğrulanmış kalibrasyonda gösterilir.
+        if mm.expanded_uncertainty is not None and mm.status.value == "OK":
+            text += f" ± {format_number(mm.expanded_uncertainty, 2)}"
+    return text
+
+
 def diameter_text(result) -> str:
     """Çerçevenin üstünde gösterilecek kısa çap metni."""
     if result is None:
@@ -103,17 +114,16 @@ def diameter_text(result) -> str:
     px = result.diameter_px
     if px.value is None:
         return result.warnings[0] if result.warnings else px.status.message_tr
-    text = f"Ø {format_number(px.value, 1)} px"
+    is_round = result.kind is not None and result.kind.value == "ROUND"
+    text = _mv_text(px, result.diameter_mm, "Dış Ø " if is_round else "Ø ")
+    inner = getattr(result, "inner_diameter_px", None)
+    if inner is not None and inner.value is not None:
+        text += "  |  " + _mv_text(inner, result.inner_diameter_mm, "İç Ø ")
     mm = result.diameter_mm
-    if mm.value is not None:
-        u = mm.expanded_uncertainty
-        text += f"  |  {format_number(mm.value, 2)} mm"
-        if u is not None:
-            text += f" ± {format_number(u, 2)}"
-        if mm.status.value != "OK":
-            text += " (TAHMİNİ)"
-    else:
+    if mm.value is None:
         text += "  |  mm: ölçek yok"
+    elif mm.status.value != "OK":
+        text += "  (TAHMİNİ)"
     return text
 
 
@@ -133,7 +143,31 @@ def draw_overlay(image: QImage, roi_fraction: float, result) -> None:
     p.setPen(pen)
     p.drawRect(QRectF(roi.x, roi.y, roi.w, roi.h))
 
-    if result is not None and result.kind is not None:
+    objects = getattr(result, "objects", ()) if result is not None else ()
+    if objects:
+        font_id = QFont()
+        font_id.setPixelSize(int(max(12, h / 40)))
+        font_id.setBold(True)
+        for i, o in enumerate(objects):
+            col = color if i == 0 else QColor(0, 170, 255)
+            for fit, style in ((o.outer, Qt.SolidLine), (o.inner, Qt.DashLine)):
+                if fit is None:
+                    continue
+                (cx, cy) = fit.center
+                p.save()
+                p.translate(roi.x + cx, roi.y + cy)
+                p.rotate(fit.angle_deg)
+                p.setPen(QPen(col, lw * (1.4 if i == 0 else 1.0), style))
+                ax, ay = fit.axes if fit.axes[0] > 0 else (fit.major, fit.minor)
+                p.drawEllipse(QPointF(0, 0), ax / 2, ay / 2)
+                p.restore()
+            cx, cy = o.outer.center
+            r = o.outer.major / 2
+            p.setPen(QPen(col, max(1.0, lw * 0.8)))
+            p.drawLine(QPointF(roi.x + cx - r, roi.y + cy), QPointF(roi.x + cx + r, roi.y + cy))
+            p.setFont(font_id)
+            p.drawText(QPointF(roi.x + cx + 0.72 * r, roi.y + cy - 0.72 * r), str(o.object_id))
+    elif result is not None and result.kind is not None:
         p.setPen(QPen(color, lw))
         if result.kind is ShapeKind.ROUND and result.circle is not None:
             cx, cy, r = result.circle

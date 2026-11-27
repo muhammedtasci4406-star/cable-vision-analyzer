@@ -45,6 +45,7 @@ from core.image_io import save_png
 from catalog.cable_catalog import Catalog, CatalogError, load_catalog
 from image_processing.live_diameter import LiveDiameterResult, ScaleCalibration
 from interface.camera_widget import ImageView, diameter_text, format_number
+from interface.catalog_panel import CatalogPanel
 from measurement.catalog_check import CatalogCheckResult, check_against_catalog
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self.config = config
         self.captures_dir: Path = Path(config.paths.captures_dir)
+        self.dataset_dir: Path = Path(config.paths.captures_dir).parent.parent / "dataset" / "round_objects"
         self.captured_frame: np.ndarray | None = None
         self.captured_metadata: dict | None = None
         self.captured_catalog_check: dict | None = None
@@ -168,17 +170,18 @@ class MainWindow(QMainWindow):
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(500)
 
-        right_bottom = QWidget()
-        rb = QHBoxLayout(right_bottom)
-        cap_col = QVBoxLayout()
+        cap_page = QWidget()
+        cap_col = QVBoxLayout(cap_page)
         cap_col.addWidget(QLabel("Son yakalanan kare (tam çözünürlük kaydedilir):"))
         cap_col.addWidget(self.capture_view, 1)
         cap_col.addWidget(self.capture_info)
-        rb.addLayout(cap_col, 1)
-        log_col = QVBoxLayout()
-        log_col.addWidget(QLabel("Olay günlüğü:"))
-        log_col.addWidget(self.log_view, 1)
-        rb.addLayout(log_col, 1)
+        self.catalog_panel = CatalogPanel(self.catalog)
+        self.catalog_panel.expected_selected.connect(self.select_expected)
+        right_bottom = QTabWidget()
+        right_bottom.addTab(self.catalog_panel, "Kablo Kataloğu")
+        right_bottom.addTab(cap_page, "Yakalanan Kare")
+        right_bottom.addTab(self.log_view, "Olay Günlüğü")
+        self.bottom_tabs = right_bottom
 
         splitter = QSplitter(Qt.Vertical)
         splitter.addWidget(self.live_view)
@@ -224,7 +227,7 @@ class MainWindow(QMainWindow):
         self.roi_combo = QComboBox()
         for label, frac in (("%30", 0.3), ("%50", 0.5), ("%70", 0.7), ("%90", 0.9)):
             self.roi_combo.addItem(label, frac)
-        self.roi_combo.setCurrentIndex(1)
+        self.roi_combo.setCurrentIndex(3)   # %90
         self.diameter_label = QLabel("—")
         self.diameter_label.setStyleSheet("font-size: 20px; font-weight: bold;")
         self.diameter_label.setWordWrap(True)
@@ -235,8 +238,45 @@ class MainWindow(QMainWindow):
         g.addWidget(self.live_check, 0, 0, 1, 2)
         g.addWidget(QLabel("Çerçeve boyutu:"), 1, 0)
         g.addWidget(self.roi_combo, 1, 1)
-        g.addWidget(self.diameter_label, 2, 0, 1, 2)
-        g.addWidget(self.detail_label, 3, 0, 1, 2)
+        self.rescan_spin = QDoubleSpinBox()
+        self.rescan_spin.setRange(0.5, 30.0)
+        self.rescan_spin.setDecimals(1)
+        self.rescan_spin.setValue(2.0)
+        self.rescan_spin.setSuffix(" sn")
+        self.rescan_button = QPushButton("Şimdi yeniden tara")
+        self.scan_info = QLabel("")
+        self.objects_list = QListWidget()
+        self.objects_list.setMaximumHeight(110)
+        g.addWidget(QLabel("Yeni nesne taraması her:"), 2, 0)
+        g.addWidget(self.rescan_spin, 2, 1)
+        g.addWidget(self.rescan_button, 3, 0)
+        g.addWidget(self.scan_info, 3, 1)
+        g.addWidget(self.diameter_label, 4, 0, 1, 2)
+        g.addWidget(QLabel("Bulunan yuvarlak nesneler:"), 5, 0, 1, 2)
+        g.addWidget(self.objects_list, 6, 0, 1, 2)
+        g.addWidget(self.detail_label, 7, 0, 1, 2)
+
+        # --- yapay zekâ
+        self.ai_check = QCheckBox("Yapay zekâ önerilerini kullan (öğrenilmiş dedektör)")
+        self.ai_check.setEnabled(False)
+        self.ai_label = QLabel(self.controller.ai_message)
+        self.ai_label.setWordWrap(True)
+        self.dataset_button = QPushButton("Yakalanan kareyi AI veri setine ekle")
+        self.dataset_button.setEnabled(False)
+        ai_hint = QLabel(
+            "Yapay zekâ yalnızca nesnenin yerini önerir; çap her zaman klasik alt-piksel kenar "
+            "ölçümüyle hesaplanır. Model yoksa sistem klasik yöntemle tam çalışır. Model eğitmek için "
+            "farklı nesne ve ışıklarla kareler yakalayıp veri setine ekleyin, sonra "
+            "tools/train_round_detector.py ile eğitin."
+        )
+        ai_hint.setWordWrap(True)
+        ai_hint.setStyleSheet("color: #555;")
+        ai_box = QGroupBox("Yapay Zekâ Desteği")
+        ag = QVBoxLayout(ai_box)
+        ag.addWidget(self.ai_check)
+        ag.addWidget(self.ai_label)
+        ag.addWidget(self.dataset_button)
+        ag.addWidget(ai_hint)
 
         # --- hızlı ölçek
         self.ref_spin = QDoubleSpinBox()
@@ -282,8 +322,6 @@ class MainWindow(QMainWindow):
         self.catalog_label = QLabel("Katalog karşılaştırması için mm ölçek gerekir.")
         self.catalog_label.setWordWrap(True)
         self.catalog_label.setStyleSheet("font-weight: bold;")
-        self.candidates_list = QListWidget()
-        self.candidates_list.setMinimumHeight(160)
         disclaimer = QLabel(
             ("Katalog: " + self.catalog.name + f" (v{self.catalog.version}, "
              f"{len(self.catalog.entries)} giriş). Değerler nominal/yaklaşıktır ve eksiksiz değildir; "
@@ -299,15 +337,17 @@ class MainWindow(QMainWindow):
         cg.addWidget(QLabel("Ek tolerans:"), 1, 0)
         cg.addWidget(self.tol_spin, 1, 1)
         cg.addWidget(self.catalog_label, 2, 0, 1, 2)
-        cg.addWidget(QLabel("Ölçüme uyan katalog tipleri:"), 3, 0, 1, 2)
-        cg.addWidget(self.candidates_list, 4, 0, 1, 2)
-        cg.addWidget(disclaimer, 5, 0, 1, 2)
+        cg.addWidget(QLabel("Uyan tiplerin tamamı alttaki Kablo Kataloğu tablosunda yeşil/sarı "
+                            "işaretlenir."), 3, 0, 1, 2)
+        cg.addWidget(disclaimer, 4, 0, 1, 2)
 
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
         v.addWidget(scale_box)
-        v.addWidget(cat_box, 1)
+        v.addWidget(cat_box)
+        v.addWidget(ai_box)
+        v.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(tab)
@@ -318,6 +358,12 @@ class MainWindow(QMainWindow):
         self.clear_scale_button.clicked.connect(self.on_clear_scale)
         self.expected_combo.currentIndexChanged.connect(lambda _: self._update_catalog_check())
         self.tol_spin.valueChanged.connect(lambda _: self._update_catalog_check())
+        self.rescan_spin.valueChanged.connect(self.controller.set_rescan_interval)
+        self.rescan_button.clicked.connect(self.on_rescan)
+        self.ai_check.toggled.connect(self.controller.set_ai_enabled)
+        self.dataset_button.clicked.connect(self.on_add_to_dataset)
+        self.controller.ai_status.connect(self.on_ai_status)
+        self.on_ai_status(self.controller.ai_available, self.controller.ai_message)
         self.scale_button.setEnabled(False)
         self.clear_scale_button.setEnabled(False)
         return scroll
@@ -507,10 +553,16 @@ class MainWindow(QMainWindow):
         if result.kind is not None:
             lines.append(f"Görünüş: {result.kind.label_tr}")
         st = result.stats_px
-        if st:
+        if st and "min" in st:
             lines.append(
                 f"{int(st['n'])} ölçüm noktası; min {format_number(st['min'], 1)} / maks "
                 f"{format_number(st['max'], 1)} / std {format_number(st['std'], 2)} px"
+            )
+        elif st and "major" in st:
+            lines.append(
+                f"{int(st['n'])} kenar noktası, kenar desteği %{st['support'] * 100:.0f}; elips "
+                f"{format_number(st['major'], 1)} × {format_number(st['minor'], 1)} px, eğiklik ≈ "
+                f"{st['tilt_deg']:.0f}°"
             )
         if result.diameter_px.expanded_uncertainty is not None:
             lines.append(
@@ -520,10 +572,61 @@ class MainWindow(QMainWindow):
         if result.diameter_mm.value is None:
             lines.append(result.diameter_mm.notes[0] if result.diameter_mm.notes else "")
         lines.extend(f"Uyarı: {w}" for w in result.warnings)
-        lines.append(f"Analiz süresi: {format_number(result.processing_ms, 1)} ms")
+        lines.append(f"Analiz süresi: {format_number(result.processing_ms, 1)} ms"
+                     + ((" (tam tarama)" if result.full_scan else " (takip)") if result.objects else ""))
         self.detail_label.setText("\n".join(l for l in lines if l))
+        if result.next_scan_s is not None:
+            self.scan_info.setText(f"Sonraki tarama: {format_number(result.next_scan_s, 1)} sn")
+        self._update_objects_list(result)
         self.scale_button.setEnabled(result.diameter_px.value is not None)
         self._update_catalog_check()
+
+    def _update_objects_list(self, result: LiveDiameterResult) -> None:
+        k = self.scale.mm_per_px if (self.scale is not None and self.scale.kind.value == "ROUND") else None
+        texts = []
+        for o in result.objects:
+            t = f"{o.object_id}: Dış Ø {format_number(o.outer.major, 1)} px"
+            if k:
+                t += f" ≈ {format_number(o.outer.major * k, 2)} mm"
+            if o.inner is not None:
+                t += f" | İç Ø {format_number(o.inner.major, 1)} px"
+                if k:
+                    t += f" ≈ {format_number(o.inner.major * k, 2)} mm"
+            t += f" | {o.status.message_tr} | kaynak: {', '.join(o.sources)}"
+            texts.append(t)
+        if [self.objects_list.item(i).text() for i in range(self.objects_list.count())] != texts:
+            self.objects_list.clear()
+            self.objects_list.addItems(texts)
+
+    def on_rescan(self) -> None:
+        self.controller.rescan_now()
+        self.log_event("Yeni nesne taraması istendi.")
+
+    def on_ai_status(self, available: bool, message: str) -> None:
+        self.ai_check.setEnabled(available)
+        if not available:
+            self.ai_check.setChecked(False)
+        self.ai_label.setText(message)
+
+    def select_expected(self, entry_id: str) -> None:
+        i = self.expected_combo.findData(entry_id)
+        if i >= 0:
+            self.expected_combo.setCurrentIndex(i)
+            self.tabs.setCurrentIndex(1)
+
+    def on_add_to_dataset(self):
+        from ai.learned_detector import save_yolo_sample
+
+        if self.captured_frame is None or not self.captured_metadata:
+            self.on_error("NO_CAPTURE", "Önce canlı analiz açıkken bir görüntü yakalayın.")
+            return None
+        live = self.captured_metadata.get("live_analysis") or {}
+        boxes = [o["bbox_xywh"] for o in live.get("objects", [])]
+        stem = datetime.now().strftime("ornek_%Y%m%d_%H%M%S_%f")[:-3]
+        img, lab = save_yolo_sample(self.dataset_dir, self.captured_frame, boxes, stem)
+        self.log_event(f"Veri setine eklendi: {img.name} ({len(boxes)} nesne etiketi). "
+                       "Etiketleri eğitimden önce kontrol edin.")
+        return img, lab
 
     def on_take_scale(self) -> None:
         r = self.last_result
@@ -556,6 +659,7 @@ class MainWindow(QMainWindow):
             self.last_result.diameter_mm, self.catalog,
             expected_id=self.expected_combo.currentData(),
             extra_tolerance_mm=self.tol_spin.value(),
+            max_candidates=10_000,
         )
         self.last_catalog_check = res
         text = res.summary_tr
@@ -567,20 +671,10 @@ class MainWindow(QMainWindow):
         self.catalog_label.setText(text)
         color = {"CONSISTENT": "#1b7a1b", "BORDERLINE": "#a06000", "INCONSISTENT": "#a01b1b"}.get(
             res.expected_status.value, "#222")
-        self.catalog_label.setStyleSheet(f"font-weight: bold; color: {color};")
-        ids = tuple(c.entry.id for c in res.candidates)
-        if ids != self._candidate_ids:
-            self._candidate_ids = ids
-            self.candidates_list.clear()
-            for c in res.candidates:
-                e = c.entry
-                self.candidates_list.addItem(
-                    f"{e.designation} — {format_number(e.outer_diameter_min_mm, 1)}–"
-                    f"{format_number(e.outer_diameter_max_mm, 1)} mm (nominal "
-                    f"{format_number(e.outer_diameter_nominal_mm, 1)}, sapma "
-                    f"{format_number(c.deviation_from_nominal_mm, 2)} mm)"
-                    + ("" if c.fully_inside else " [sınırda]")
-                )
+        style = f"font-weight: bold; color: {color};"
+        if self.catalog_label.styleSheet() != style:      # stil değişimi pahalıdır
+            self.catalog_label.setStyleSheet(style)
+        self.catalog_panel.set_check_result(res)
 
     def on_frame(self, frame: np.ndarray) -> None:
         self.live_view.show_frame(frame)
@@ -588,6 +682,7 @@ class MainWindow(QMainWindow):
     def on_capture_ready(self, frame: np.ndarray, metadata: dict) -> None:
         self.captured_frame = frame
         self.captured_metadata = metadata
+        self.dataset_button.setEnabled(True)
         self.captured_catalog_check = (
             self.last_catalog_check.as_dict()
             if self.live_check.isChecked() and self.last_catalog_check is not None

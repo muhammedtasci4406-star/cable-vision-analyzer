@@ -36,6 +36,7 @@ import numpy as np
 
 from core.status import MeasurementStatus
 from core.types import UNIT_MM, UNIT_PX, MeasuredValue
+from image_processing.round_detector import RoundObject, RoundTracker, detect_round_objects
 
 COVERAGE_K = 2.0
 MIN_CONTRAST = 20.0           # gri seviye; altında kenar güvenilmez
@@ -129,6 +130,14 @@ class LiveDiameterResult:
     contrast: float | None = None
     warnings: tuple[str, ...] = ()
     processing_ms: float = 0.0
+    # Yuvarlak nesne dedektörü çıktısı (koordinatlar ROI içinde; çizimde roi.x/y eklenir)
+    objects: tuple[RoundObject, ...] = ()
+    inner_diameter_px: MeasuredValue | None = None
+    inner_diameter_mm: MeasuredValue | None = None
+    ellipse: tuple[tuple[float, float], tuple[float, float], float] | None = None  # tam görüntü
+    full_scan: bool = False
+    next_scan_s: float | None = None
+    ai_used: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         def mv(v: MeasuredValue) -> dict[str, Any]:
@@ -149,17 +158,38 @@ class LiveDiameterResult:
             "contrast": self.contrast,
             "warnings": list(self.warnings),
             "processing_ms": self.processing_ms,
+            "inner_diameter_px": mv(self.inner_diameter_px) if self.inner_diameter_px else None,
+            "inner_diameter_mm": mv(self.inner_diameter_mm) if self.inner_diameter_mm else None,
+            "objects": [dict(o.as_dict(), bbox_xywh=_bbox(o, self.roi)) for o in self.objects],
+            "ai_used": self.ai_used,
         }
 
 
 # --------------------------------------------------------------------------
 
 
+def _bbox(o: RoundObject, roi: Roi) -> list[float]:
+    r = o.outer.major / 2
+    return [o.center[0] + roi.x - r, o.center[1] + roi.y - r, 2 * r, 2 * r]
+
+
+MIN_ROUND_FRACTION = 0.04   # birincil yuvarlak nesne: çapı ≥ ROI kısa kenarının %4'ü
+
+
 def analyze_frame(
     frame: np.ndarray,
     roi: Roi,
     scale: ScaleCalibration | None = None,
+    tracker: RoundTracker | None = None,
+    detect_round: bool = True,
 ) -> LiveDiameterResult:
+    """Çerçevedeki nesneyi bulup ölçer.
+
+    Önce kenar tabanlı yuvarlak nesne dedektörü çalışır (yüzük, halka, uç kesit,
+    pim; birden fazla nesne). ``tracker`` verilirse tam tarama yalnızca belirli
+    aralıklarla yapılır, aradaki karelerde bilinen nesneler yeniden ölçülür.
+    Yuvarlak nesne yoksa yan görünüş (çerçeveyi geçen kablo) ölçümü denenir.
+    """
     t0 = time.perf_counter()
     h_img, w_img = frame.shape[:2]
     roi = roi.clipped(w_img, h_img)
@@ -168,6 +198,60 @@ def analyze_frame(
 
     crop = frame[roi.y : roi.y + roi.h, roi.x : roi.x + roi.w]
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+
+    if detect_round:
+        if tracker is not None:
+            objs = tracker.update(gray)
+            full, next_s = tracker.last_was_full_scan, tracker.seconds_to_next_scan()
+        else:
+            objs, full, next_s = detect_round_objects(gray), True, None
+        # Çok küçük yuvarlaklar (yazıdaki "O" harfi, toz, vida başı) birincil nesne olmaz
+        min_d = MIN_ROUND_FRACTION * min(roi.w, roi.h)
+        objs = [o for o in objs if o.outer_d.value is not None and o.outer_d.value >= min_d]
+        if objs:
+            if objs[0].status is not MeasurementStatus.OK:
+                # Düşük güvenli yuvarlak + çerçeveyi geçen net kablo silüeti → yan görünüş öncelikli
+                side = _analyze_silhouette(roi, gray, scale, t0)
+                if side.kind is ShapeKind.SIDE and side.status is MeasurementStatus.OK:
+                    return side
+            return _round_result(roi, objs, scale, t0, full, next_s)
+    return _analyze_silhouette(roi, gray, scale, t0)
+
+
+def _round_result(roi: Roi, objs, scale, t0, full_scan: bool, next_s) -> LiveDiameterResult:
+    o = objs[0]
+    ox, oy = roi.x, roi.y
+    (ex, ey) = o.outer.center
+    pts = [(x + ox, y + oy) for x, y in o.outer.points]
+    if o.inner is not None:
+        pts += [(x + ox, y + oy) for x, y in o.inner.points]
+    warnings = list(o.warnings)
+    if o.inner is None:
+        warnings.append("İç çap: iç sınır bulunamadı veya dış kenarla eş merkezli değil "
+                        "(dolu kesit ya da halka yüksekliği/perspektif)")
+    if len(objs) > 1:
+        warnings.append(f"Çerçevede {len(objs)} yuvarlak nesne var; en belirgin olan (1) ölçülüyor")
+    stats = {"major": o.outer.major, "minor": o.outer.minor, "support": o.outer.support,
+             "residual_std": o.outer.residual_std, "n": float(len(o.outer.points)),
+             "tilt_deg": o.tilt_deg}
+    return LiveDiameterResult(
+        status=o.status, roi=roi, kind=ShapeKind.ROUND,
+        diameter_px=o.outer_d, diameter_mm=to_mm(o.outer_d, scale, ShapeKind.ROUND),
+        circle=(ex + ox, ey + oy, o.outer.major / 2),
+        edge_points=tuple(pts), stats_px=stats,
+        circularity=o.outer.minor / o.outer.major if o.outer.major else None,
+        warnings=tuple(warnings), processing_ms=(time.perf_counter() - t0) * 1000.0,
+        objects=tuple(objs), inner_diameter_px=o.inner_d,
+        inner_diameter_mm=(to_mm(o.inner_d, scale, ShapeKind.ROUND) if o.inner_d.value is not None
+                           else MeasuredValue.not_measured(o.inner_d.status, o.inner_d.method,
+                                                           note=o.inner_d.notes[0] if o.inner_d.notes else None)),
+        ellipse=((ex + ox, ey + oy), (o.outer.major, o.outer.minor), o.outer.angle_deg),
+        full_scan=full_scan, next_scan_s=next_s,
+        ai_used=any("AI" in src for src in o.sources),
+    )
+
+
+def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0) -> LiveDiameterResult:
     gray_f = gray.astype(np.float32)
 
     seg = _segment(gray)

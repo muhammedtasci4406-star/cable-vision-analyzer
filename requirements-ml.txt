@@ -1,5 +1,4 @@
-# Yalnızca makine öğrenmesi fazında (Faz 7) ve yeterli etiketli veri olursa kurulacak.
-# Şu an hiçbir modül bu paketleri içe aktarmaz.
-# torch
-# torchvision
-# scikit-learn   # SVM / Random Forest (Faz 7, aşama 2)
+# Yalnızca makine öğrenmesi için (isteğe bağlı). Uygulama bu paketler olmadan çalışır:
+# eğitilmiş model models/round_detector.onnx olarak OpenCV dnn ile çalıştırılır.
+ultralytics>=8.3      # tools/train_round_detector.py (torch'u da kurar)
+# scikit-learn        # Faz 7: SVM / Random Forest sargı sınıflandırma

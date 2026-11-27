@@ -139,9 +139,10 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     win.live_check.setChecked(True)
     qtbot.waitUntil(lambda: win.last_result is not None and win.last_result.diameter_px.value is not None, timeout=4000)
     assert "px" in win.diameter_label.text() and "ölçek yok" in win.diameter_label.text()
-    assert win.live_view.roi_fraction == 0.5
+    assert win.live_view.roi_fraction == 0.9
     assert "mm ölçek" in win.catalog_label.text() or "ölçek yok" in win.catalog_label.text()
-    assert win.candidates_list.count() == 0
+    assert win.catalog_panel._match == {}
+    assert win.bottom_tabs.tabText(0) == "Kablo Kataloğu"
 
     # Hızlı ölçek: bandın gerçek çapı 10,3 mm kabul edilsin
     win.ref_spin.setValue(10.3)
@@ -151,8 +152,10 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     assert "TAHMİNİ" in win.diameter_label.text()
     assert abs(win.last_result.diameter_mm.value - 10.3) < 0.15
 
-    # Ölçüm → katalog: adaylar listelenir
-    qtbot.waitUntil(lambda: win.candidates_list.count() > 0, timeout=3000)
+    # Ölçüm → katalog: uyan tipler katalog tablosunda vurgulanır
+    qtbot.waitUntil(lambda: len(win.catalog_panel._match) > 0, timeout=3000)
+    win.catalog_panel.only_matches.setChecked(True)
+    assert set(win.catalog_panel.visible_ids()) == set(win.catalog_panel._match)
     # Katalog → ölçüm: uygun ve uygun olmayan beklenen tip
     nym = win.expected_combo.findData("NYM_5X1-5")      # ~9,6–11,2 mm
     nya = win.expected_combo.findData("NYA_1X1-5")      # 2,6–3,2 mm

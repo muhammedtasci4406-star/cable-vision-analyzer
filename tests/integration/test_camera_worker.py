@@ -221,3 +221,30 @@ def test_capture_includes_live_analysis_and_scale(qtbot, setup):
     meta = b.args[1]
     assert meta["live_analysis"]["kind"] == "SIDE"
     assert meta["scale"]["method"] == "QUICK_SINGLE_POINT"
+
+
+def test_round_object_rescan_cycle_and_ai_fallback(qtbot):
+    """Yuvarlak nesne: belirli aralıkla tam tarama, arada takip; model yoksa klasik yöntem."""
+    from image_processing.live_diameter import ShapeKind
+
+    factory = FakeCameraFactory({0: FakeDevice(width=640, height=480, pattern="round")})
+    ctrl = CameraController(CFG, factory, grab_interval_ms=5)
+    ctrl.start()
+    try:
+        qtbot.waitUntil(lambda: "klasik" in ctrl.ai_message, timeout=3000)
+        assert ctrl.ai_available is False and "klasik" in ctrl.ai_message
+        ctrl.set_ai_enabled(True)                 # model yok: sessizce klasik kalır
+        _open(qtbot, ctrl)
+        results = []
+        ctrl.analysis_ready.connect(results.append)
+        ctrl.set_rescan_interval(0.5)
+        ctrl.set_live_analysis(True)
+        qtbot.waitUntil(lambda: sum(r.full_scan for r in results) >= 2
+                        and any(not r.full_scan for r in results), timeout=6000)
+        r = results[-1]
+        assert r.kind is ShapeKind.ROUND and r.objects and not r.ai_used
+        n_full = sum(x.full_scan for x in results)
+        ctrl.rescan_now()
+        qtbot.waitUntil(lambda: sum(x.full_scan for x in results) > n_full, timeout=3000)
+    finally:
+        assert ctrl.shutdown(3000)

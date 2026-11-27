@@ -22,6 +22,11 @@
 
 ## Canlı ön ölçüm ve katalog (kullanıcı isteğiyle faz sırasından önce eklendi, 27.11.2026)
 * `image_processing/live_diameter.py`: hızlı ölçek (tek referans) mm'yi en fazla LOW_CONFIDENCE yapar; bunu değiştirme.
+* `image_processing/round_detector.py`: kenar tabanlı yuvarlak nesne dedektörü + `RoundTracker` (2 sn tam tarama, arada takip).
+  Bilinen sınırlar ve ölçümler: `docs/YUVARLAK_NESNE_VE_AI.md`. Kullanıcının gerçek yüzük karesi `tests/data/yuzuk_kucuk.png` regresyon testidir.
+* `ai/learned_detector.py`: AI yalnızca aday konum önerir, çapı asla vermez; model yoksa `MODEL_UNAVAILABLE` + klasik yöntem.
+  `ultralytics` yalnızca `requirements-ml.txt`'te (eğitim için), çalışma zamanında gerekmez.
+* Katalog tablosunda `ResizeToContents` kullanma: canlı vurgulamada GUI'yi ve GIL'i kilitleyip kamera iş parçacığını yavaşlatıyordu.
 * `catalog/data/kablo_katalogu_tr.json`: değerler nominal/doğrulanmamış (`verified=false`); kaynak belge olmadan `true` yapma.
 
 ## Katmanlar

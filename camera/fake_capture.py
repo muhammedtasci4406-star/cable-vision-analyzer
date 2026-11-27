@@ -161,9 +161,27 @@ class FakeCameraFactory:
 
 def synthetic_frame(width: int, height: int, frame_index: int, pattern: str = "side") -> np.ndarray:
     """Sentetik kare: "side" = açık zeminde koyu yatay bant (kablo silüeti),
-    "round" = koyu zeminde açık daire ve iç boşluk (uç kesit). Ölçüm amaçlı değildir."""
+    "round" = koyu zeminde açık daire ve iç boşluk (uç kesit),
+    "ring" = gri kâğıt üzerinde gölgeli metal yüzük. Ölçüm amaçlı değildir."""
     offset = int((height / 10) * np.sin(frame_index / 15.0))
-    if pattern == "round":
+    if pattern == "ring":
+        # gri kâğıt üzerinde parlak metal yüzük + gölge (zor durum; ölçüm amaçlı değildir)
+        rng = np.random.default_rng(frame_index)
+        g = np.clip(160 + rng.normal(0, 3, (height, width)), 0, 255).astype(np.uint8)
+        frame = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
+        ro = max(10, height // 5)
+        ri = int(ro * 0.8)
+        c = (width // 2 + offset, height // 2)
+        shadow = frame.copy()
+        cv2.circle(shadow, (c[0] + ro // 6, c[1] + ro // 6), ro, (110, 110, 110), -1, cv2.LINE_AA)
+        frame = cv2.GaussianBlur(cv2.addWeighted(shadow, 0.6, frame, 0.4, 0), (0, 0), 6)
+        for k in range(36):
+            a0 = k * 10
+            level = int(150 + 80 * np.cos(np.radians(a0 - 135)))
+            cv2.ellipse(frame, c, (ro - (ro - ri) // 2,) * 2, 0, a0, a0 + 11, (level,) * 3,
+                        ro - ri, cv2.LINE_AA)
+        cv2.circle(frame, c, ri, (160, 160, 160), -1, cv2.LINE_AA)
+    elif pattern == "round":
         frame = np.full((height, width, 3), 30, dtype=np.uint8)
         r = max(6, height // 6)
         c = (width // 2 + offset, height // 2)
