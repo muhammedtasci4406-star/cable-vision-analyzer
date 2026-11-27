@@ -58,6 +58,7 @@ from catalog.cable_catalog import Catalog
 from catalog.catalog_db import CatalogDB, open_default_db
 from image_processing.live_diameter import LiveDiameterResult, ScaleCalibration
 from interface.ai_panel import AIPanel
+from interface.analysis_panel import AnalysisPanel
 from interface.camera_widget import ImageView, diameter_text, format_number
 from interface.catalog_panel import CatalogPanel
 from interface.history_panel import HistoryPanel
@@ -117,6 +118,7 @@ class MainWindow(QMainWindow):
         self.last_saved_path: Path | None = None
         self.last_measurement_id: int | None = None
         self._pending_record = False
+        self._pending_analysis: str | None = None
         self.state = UiState.IDLE
         self._cameras: list[CameraInfo] = []
         self.last_result: LiveDiameterResult | None = None
@@ -214,6 +216,10 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(_scroll(self._build_camera_tab()), "Kamera")
         self.tabs.addTab(self._build_measure_tab(), "Ölçüm")
         self.tabs.addTab(_scroll(self.ai_panel), "Yapay Zekâ")
+        self.analysis_panel = AnalysisPanel()
+        self.analysis_panel.frame_provider = lambda: self.captured_frame
+        self.analysis_panel.scale_provider = self._scale_for
+        self.tabs.addTab(_scroll(self.analysis_panel), "Analiz")
         self.tabs.setMinimumWidth(430)
 
         # --- orta: canlı görüntü
@@ -288,6 +294,9 @@ class MainWindow(QMainWindow):
         self.resize(1560, 940)
 
         self.ai_panel.verifier_changed.connect(self.on_verifier_changed)
+        self.analysis_panel.overlay_ready.connect(self._show_overlay)
+        self.analysis_panel.log.connect(self.log_event)
+        self.analysis_panel.capture_requested.connect(self._capture_for_analysis)
         self.ai_panel.log.connect(self.log_event)
 
         # --- buton bağlantıları
@@ -563,6 +572,10 @@ class MainWindow(QMainWindow):
         if self.last_result is None or not self.live_check.isChecked():
             self.on_error("NO_MEASUREMENT", "Kaydedilecek canlı ölçüm yok; canlı çap analizini açın.")
             return
+        if self.analysis_panel.results and self.captured_frame is not None:
+            # yakalanan karede analiz yapılmış: o kare ve analiz sonuçları birlikte kaydedilir
+            self._finish_record()
+            return
         self._pending_record = True
         self.controller.capture()
 
@@ -572,8 +585,10 @@ class MainWindow(QMainWindow):
         session_id = self.project_panel.ensure_session(camera=cam)
         if session_id is None:
             return None
-        live = (self.captured_metadata or {}).get("live_analysis") or (
-            self.last_result.as_dict() if self.last_result is not None else {})
+        live = dict((self.captured_metadata or {}).get("live_analysis") or (
+            self.last_result.as_dict() if self.last_result is not None else {}))
+        if self.analysis_panel.results:
+            live["analyses"] = dict(self.analysis_panel.results)
         sample = self.workspace.sample(self.project_panel.active_sample) or {}
         code = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sample.get("code", "numune"))
         path = None
@@ -614,6 +629,24 @@ class MainWindow(QMainWindow):
             return
         self.capture_view.show_frame(img)
         self.capture_info.setText(f"Kayıtlı ölçüm görüntüsü: {path}")
+        self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
+
+    def _scale_for(self, kind: str):
+        """Analiz için ölçek (mm/px, kimlik); yalnızca aynı görünüşte alınmışsa."""
+        if self.scale is not None and self.scale.kind.value == kind:
+            return self.scale.mm_per_px, self.scale.calibration_id
+        return None, None
+
+    def _capture_for_analysis(self, kind: str) -> None:
+        if self.state != UiState.OPEN:
+            self.on_error("NO_CAPTURE", "Analiz için önce kamerayı açıp bir kare yakalayın.")
+            return
+        self._pending_analysis = kind
+        self.controller.capture()
+
+    def _show_overlay(self, image, text: str) -> None:
+        self.capture_view.show_frame(image)
+        self.capture_info.setText(text)
         self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
 
     def on_verifier_changed(self, model, threshold: float) -> None:
@@ -984,6 +1017,7 @@ class MainWindow(QMainWindow):
         self.captured_frame = frame
         self.captured_metadata = metadata
         self.ai_panel.set_frame_available(True)
+        self.analysis_panel.reset()
         self.captured_catalog_check = (
             self.last_catalog_check.as_dict()
             if self.live_check.isChecked() and self.last_catalog_check is not None
@@ -997,6 +1031,9 @@ class MainWindow(QMainWindow):
         self.log_event(f"Görüntü yakalandı ({w}×{h}).")
         if self._pending_record:
             self._finish_record()
+        if self._pending_analysis:
+            kind, self._pending_analysis = self._pending_analysis, None
+            self.analysis_panel.run(kind)
         self._set_state(self.state)
 
     def on_properties(self, props: CameraProperties) -> None:

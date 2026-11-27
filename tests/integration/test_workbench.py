@@ -120,3 +120,44 @@ def test_sample_with_catalog_sets_expected_type(bench):
     win.project_panel.add_sample("N02", catalog_id=cid)
     assert win.expected_combo.currentData() == cid
     assert win.tabs.currentIndex() == 1
+
+
+@pytest.fixture
+def braid_bench(qtbot, tmp_path):
+    factory = FakeCameraFactory({0: FakeDevice(width=960, height=540, pattern="braid")})
+    paths = PathsConfig(results_dir=tmp_path / "results", captures_dir=tmp_path / "results" / "captures",
+                        logs_dir=tmp_path / "logs", dataset_dir=tmp_path / "dataset", models_dir=tmp_path / "models")
+    cfg = replace(DEFAULT_CONFIG, camera=CAM_CFG, paths=paths)
+    ctrl = CameraController(CAM_CFG, factory, grab_interval_ms=10)
+    ctrl.start()
+    win = MainWindow(ctrl, cfg)
+    qtbot.addWidget(win)
+    win.show()
+    yield win
+    ctrl.shutdown(3000)
+
+
+def test_winding_analysis_tab_captures_and_records(qtbot, braid_bench):
+    win = braid_bench
+    assert win.tabs.tabText(3) == "Analiz"
+    win.analysis_panel.winding_button.click()            # kamera kapalı → hata, çökme yok
+    assert win.banner.isVisible()
+    win.project_panel.add_sample("ORGU-1")
+    _open_live(qtbot, win)
+    win.analysis_panel.winding_button.click()            # kare yok → önce yakalar, sonra analiz eder
+    qtbot.waitUntil(lambda: win.analysis_panel.last_winding is not None, timeout=8000)
+    res = win.analysis_panel.last_winding
+    assert res.classification.label.value == "BRAIDED"
+    assert abs(res.families[0].angle.value - 35) < 1.5
+    assert "Örgü" in win.analysis_panel.winding_label.text()
+    assert "Sargı analizi" in win.capture_info.text()
+    # analiz yapılan kare, analiz sonucuyla birlikte kaydedilir (yeni kare yakalanmaz)
+    frame = win.captured_frame
+    win.on_record_measurement()
+    assert win.last_measurement_id is not None and win.captured_frame is frame
+    data = json.loads(win.workspace.measurements()[-1]["data"])
+    assert data["result"]["analyses"]["winding"]["class"] == "BRAIDED"
+    # yeni yakalama eski analiz sonucunu siler (başka kareye ait)
+    win.on_capture()
+    qtbot.waitUntil(lambda: win.captured_frame is not frame, timeout=3000)
+    assert win.analysis_panel.results == {}

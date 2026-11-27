@@ -159,12 +159,29 @@ class FakeCameraFactory:
             self.devices[index].unplugged = False
 
 
+_WOUND_CACHE: dict = {}
+
+
+def _wound_frame(width: int, height: int, kind: str) -> np.ndarray:
+    key = (width, height, kind)
+    if key not in _WOUND_CACHE:
+        from winding.synthetic import render_wound_cable
+
+        img, _ = render_wound_cable(kind, alpha_deg=35.0 if kind == "braid" else 30.0, n_wires=24,
+                                    diameter_px=0.5 * height, width=width, height=height, axis_angle_deg=4.0)
+        _WOUND_CACHE[key] = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    return _WOUND_CACHE[key].copy()
+
+
 def synthetic_frame(width: int, height: int, frame_index: int, pattern: str = "side") -> np.ndarray:
     """Sentetik kare: "side" = açık zeminde koyu yatay bant (kablo silüeti),
     "round" = koyu zeminde açık daire ve iç boşluk (uç kesit),
-    "ring" = gri kâğıt üzerinde gölgeli metal yüzük. Ölçüm amaçlı değildir."""
+    "ring" = gri kâğıt üzerinde gölgeli metal yüzük, "spiral"/"braid" = sargılı kablo yan görünüşü
+    (``winding.synthetic``). Ölçüm amaçlı değildir."""
     offset = int((height / 10) * np.sin(frame_index / 15.0))
-    if pattern == "ring":
+    if pattern in ("spiral", "braid", "cross"):
+        frame = _wound_frame(width, height, pattern)
+    elif pattern == "ring":
         # gri kâğıt üzerinde parlak metal yüzük + gölge (zor durum; ölçüm amaçlı değildir)
         rng = np.random.default_rng(frame_index)
         g = np.clip(160 + rng.normal(0, 3, (height, width)), 0, 255).astype(np.uint8)
