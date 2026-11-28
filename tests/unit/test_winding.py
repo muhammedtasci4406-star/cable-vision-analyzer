@@ -100,3 +100,24 @@ def test_thin_cable_rejected_and_dict_is_json():
     assert r.unrolled is not None and r.unrolled.ndim == 2
     over = draw_winding_overlay(img, r)
     assert over.shape == img.shape + (3,)
+
+
+@pytest.mark.parametrize("n_cores", [1, 2, 4, 5])
+def test_cross_section_image_is_not_a_winding(n_cores):
+    from cross_section.synthetic import render_cross_section
+
+    r = analyze_winding(render_cross_section(n_cores, seed=n_cores)[0])
+    assert r.classification.label.value == "UNKNOWN" and r.families == ()
+    assert any("Düzenli tel deseni bulunamadı" in w for w in r.warnings)
+
+
+@pytest.mark.parametrize("kind,n,expected", [
+    ("ring", 8, "PARALLEL_RING"), ("ring", 12, "PARALLEL_RING"),
+    ("cross", 12, "CROSS_WOUND"), ("cross", 16, "CROSS_WOUND"),
+    ("braid", 8, "BRAIDED"), ("braid", 12, "BRAIDED"), ("spiral", 8, "SPIRAL"),
+])
+def test_few_wires_classification(kind, n, expected):
+    # az tel (pencerede az periyot): eskiden halka/çapraz/spiral örgü sanılıyordu
+    a = 20 if kind != "ring" else 30
+    img, _ = render_wound_cable(kind, a, n, seed=n + 3, noise=3)
+    assert analyze_winding(img).classification.label.value == expected

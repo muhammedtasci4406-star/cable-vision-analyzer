@@ -51,6 +51,10 @@ MIN_CYCLES = 2.5             # pencere başına en az periyot (düşük frekans 
 MIN_PROMINENCE = 6.0         # tepe / medyan genlik; altında belirgin desen yok
 SECOND_FAMILY_RATIO = 0.18   # 2. ailenin 1. aileye göre en küçük genlik oranı
 BRAID_INTERMOD_RATIO = 0.10  # yarım kafes tepesi / küçük aile tepesi (sentetik: çapraz ≤0,04, örgü ≈0,22)
+BRAID_BALANCE = 0.5          # örgüde iki yön eşit görünür: zayıf aile / güçlü aile en az bu kadar
+SYMMETRY_TOL_DEG = 12.0      # çapraz/örgü aileleri ±α simetrik olmalı
+MAX_SUB_PERIOD_SPREAD = 0.3  # alt pencereler arası periyot std / periyot; üstünde desen tutarsız (sargı değil)
+MAX_SUB_ANGLE_SPREAD = 8.0   # alt pencereler arası açı std (°)
 
 CLASS_TR = {
     WindingClass.SPIRAL: "Spiral (tek yönlü helis)",
@@ -374,8 +378,29 @@ def analyze_winding(image: np.ndarray, axis_angle_deg: float | None = None, diam
                              (float(center[0]), float(center[1])), patch if keep_unrolled else None,
                              tuple(warnings + [msg]), (time.perf_counter() - t0) * 1000, scale_id)
 
+    def consistent(f) -> bool:
+        """Tel ailesi tüm yüzeyde aynı periyot ve açıyla görünmeli (yazı, kesit, kenar desenleri görünmez)."""
+        subs = _sub_estimates(patch, f)
+        if len(subs) < 3:
+            return True
+        fm = math.hypot(*f)
+        spread_d = float(np.std([1 / math.hypot(*x) for x in subs], ddof=1)) * fm
+        spread_a = float(np.std([_angle(x) for x in subs], ddof=1))
+        # alt pencerede 3 periyottan az varsa açı çözünürlüğü kaba: yalnızca periyot tutarlılığına bak
+        cycles = fm * min(patch.shape[0], patch.shape[1] // 4)
+        return spread_d <= MAX_SUB_PERIOD_SPREAD and (cycles < 3 or spread_a <= MAX_SUB_ANGLE_SPREAD)
+
     f1, s1 = peaks[0]
+    if not consistent(f1):
+        msg = ("Düzenli tel deseni bulunamadı: baskın desen yüzeyin farklı bölgelerinde farklı periyot/açı "
+               "veriyor (sargı değil; yazı, uç kesit veya düzensiz yüzey olabilir)")
+        cls = ClassificationResult(WindingClass.UNKNOWN, MeasurementStatus.LOW_CONFIDENCE, method,
+                                   score=0.0, score_type=ScoreType.RULE_SCORE, notes=(msg,))
+        return WindingResult(MeasurementStatus.LOW_CONFIDENCE, cls, (), float(diameter_px), float(axis_angle_deg),
+                             (float(center[0]), float(center[1])), patch if keep_unrolled else None,
+                             tuple(warnings + [msg]), (time.perf_counter() - t0) * 1000, scale_id)
     fam = [(f1, s1)]
+    asym = None
     for f, s in peaks[1:]:
         if s < SECOND_FAMILY_RATIO * s1 or s < MIN_PROMINENCE:
             continue
@@ -385,9 +410,18 @@ def analyze_winding(image: np.ndarray, axis_angle_deg: float | None = None, diam
         da = min(da, 180 - da)
         if da < 15:
             continue
-        # f1±f2 kesişim tepesi mi? (önceden seçilmiş iki aileye göre)
+        if abs(abs(_signed(f)) - abs(_signed(f1))) > SYMMETRY_TOL_DEG:
+            # çapraz sarım ve örgüde iki yön ±α simetriktir; simetrik olmayan bileşen (kesişim çarpımı,
+            # aydınlatma) tel ailesi sayılmaz, daha zayıf simetrik aile aranmaya devam edilir
+            asym = asym or f
+            continue
+        if not consistent(f):
+            continue
         fam.append((f, s))
         break
+    if len(fam) == 1 and asym is not None:
+        warnings.append(f"İkinci desen bileşeni ({_angle(asym):.0f}°) birinciye (±{_angle(f1):.0f}°) simetrik "
+                        "değil; ayrı tel ailesi sayılmadı")
 
     braid_ratio = None
     if len(fam) == 2:
@@ -407,8 +441,6 @@ def analyze_winding(image: np.ndarray, axis_angle_deg: float | None = None, diam
                 half.append(_peak_at(F, fx, fy, c))
         half = half or [0.0]
         braid_ratio = max(half) / med / min(sa, sb)
-        if abs(abs(_signed(fa)) - abs(_signed(fb))) > 12:
-            warnings.append("İki yön ailesinin açıları simetrik değil (|α1| ≠ |α2|)")
 
     k = mm_per_px
     unit = UNIT_MM if k is not None else UNIT_PX
@@ -466,13 +498,15 @@ def analyze_winding(image: np.ndarray, axis_angle_deg: float | None = None, diam
             score *= 0.6
             warnings.append("Desen karmaşık: ikinci güçlü bileşen tek aileyle açıklanamıyor")
     else:
-        label = WindingClass.BRAIDED if braid_ratio is not None and braid_ratio >= BRAID_INTERMOD_RATIO \
-            else WindingClass.CROSS_WOUND
+        balance = min(s1, fam[1][1]) / max(s1, fam[1][1])
+        label = WindingClass.BRAIDED if (braid_ratio is not None and braid_ratio >= BRAID_INTERMOD_RATIO
+                                         and balance >= BRAID_BALANCE) else WindingClass.CROSS_WOUND
         margin = abs((braid_ratio or 0) - BRAID_INTERMOD_RATIO) / BRAID_INTERMOD_RATIO
         score = float(min(1.0, 0.4 + 0.6 * min(1.0, margin)) * min(1.0, min(s1, fam[1][1]) / 20.0))
     notes = ["Kural tabanlı sınıf; gerçek numunelerle doğrulanmadı. Skor olasılık değildir."]
     if braid_ratio is not None:
-        notes.append(f"Örgü göstergesi (yarım kafes tepe oranı) {braid_ratio:.2f} (eşik {BRAID_INTERMOD_RATIO})")
+        notes.append(f"Örgü göstergesi (yarım kafes tepe oranı) {braid_ratio:.2f} (eşik {BRAID_INTERMOD_RATIO}); "
+                     f"iki yön denge oranı {balance:.2f} (örgü için ≥ {BRAID_BALANCE}; çapraz sarımda üst kat baskın)")
     cls = ClassificationResult(label, MeasurementStatus.LOW_CONFIDENCE, "fft_kural_v1", score=float(score),
                                score_type=ScoreType.RULE_SCORE, model_validated=False, notes=tuple(notes))
     if k is None:

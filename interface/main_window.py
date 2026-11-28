@@ -361,13 +361,16 @@ class MainWindow(QMainWindow):
                               "Canlı sonucu etkin numune/oturuma kaydet (Ctrl+M)", "Ctrl+M")
         self.act_label = act("Etiketle", S.SP_FileDialogDetailedView, lambda: self.ai_panel.on_label(),
                              "Yakalanan kareyi AI veri setine etiketle")
+        self.act_batch = act("Toplu analiz", S.SP_DirOpenIcon, lambda: self.open_batch(),
+                             "Kayıtlı fotoğraf/videoları kamera olmadan analiz et, Excel'e yaz")
         self.act_sample = act("Numune", S.SP_FileDialogNewFolder, lambda: self.project_panel.on_new_sample(),
                               "Yeni numune (Ctrl+N)", "Ctrl+N")
         self.act_theme = act("Tema", S.SP_DesktopIcon, lambda: self.toggle_theme(), "Koyu / açık tema")
         self.act_layout = act("Yerleşim", S.SP_TitleBarNormalButton, lambda: self.reset_layout(),
                               "Panelleri varsayılan yerleşime döndür")
         for a in (self.act_scan, self.act_open, self.act_close, None, self.act_live, self.act_rescan, None,
-                  self.act_capture, self.act_save, self.act_record, self.act_label, None, self.act_sample,
+                  self.act_capture, self.act_save, self.act_record, self.act_label, None, self.act_batch,
+                  self.act_sample,
                   self.act_theme, self.act_layout):
             tb.addSeparator() if a is None else tb.addAction(a)
         self.live_check.toggled.connect(self._sync_live_action)
@@ -376,6 +379,8 @@ class MainWindow(QMainWindow):
         m_file = mb.addMenu("&Dosya")
         m_file.addAction(self.act_sample)
         m_file.addAction(self.act_save)
+        m_file.addAction(self.act_batch)
+        m_file.addAction("PDF rapor…", self.history_panel.on_export_pdf)
         m_file.addAction("Ölçümleri CSV dışa aktar…", self.history_panel.on_export_csv)
         m_file.addAction("Doğrulama klasörüne aktar…", self.history_panel.on_export_validation)
         m_file.addSeparator()
@@ -640,6 +645,20 @@ class MainWindow(QMainWindow):
         self.capture_view.show_frame(img)
         self.capture_info.setText(f"Kayıtlı ölçüm görüntüsü: {path}")
         self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
+
+    def open_batch(self):
+        """Toplu analiz penceresi (modsuz; canlı kamera çalışmaya devam eder)."""
+        from interface.batch_dialog import BatchDialog
+
+        if getattr(self, "batch_dialog", None) is None:
+            self.batch_dialog = BatchDialog(
+                scale_provider=lambda: {self.scale.kind.value: self.scale} if self.scale is not None else {},
+                catalog_provider=lambda: self.catalog, out_dir=self.captures_dir.parent, parent=self)
+            self.batch_dialog.log.connect(self.log_event)
+        self.batch_dialog.use_scale.setEnabled(self.scale is not None)
+        self.batch_dialog.show()
+        self.batch_dialog.raise_()
+        return self.batch_dialog
 
     def _expected_cores(self) -> int | None:
         eid = self.expected_combo.currentData()
@@ -1101,6 +1120,8 @@ class MainWindow(QMainWindow):
         self.log_event("Uygulama kapanıyor, kamera bırakılıyor…")
         self.controller.shutdown()
         self.ai_panel.shutdown()
+        if getattr(self, "batch_dialog", None) is not None:
+            self.batch_dialog.close()            # çalışan toplu işi durdurur
         self.workspace.close()
         super().closeEvent(event)
 
