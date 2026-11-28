@@ -8,6 +8,9 @@
   (kuyruklu bağlantı) işçiye iletir. Böylece GUI hiçbir zaman kamera
   çağrısında bloke olmaz.
 
+v0.7: canlı analiz ve kalite hesabı bu iş parçacığında DEĞİL, ``AnalysisWorker``
+(``camera/analysis_worker.py``) iş parçacığında yapılır; kamera okuması analiz yüzünden beklemez.
+
 Kare akışı bir ``QTimer`` ile sürülür (döngü yerine). Bu sayede işçinin olay
 döngüsü her kare arasında GUI'den gelen komutları (kapat, yakala, ...)
 işleyebilir.
@@ -31,9 +34,8 @@ from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal, pyqtSlot
 from camera.camera_manager import CameraManager, CaptureFactory, opencv_capture_factory
 from config import SOFTWARE_VERSION, CameraConfig
 from core.errors import CameraDisconnectedError, CvaError
-from image_processing.live_diameter import Roi, ScaleCalibration, analyze_frame
+from camera.analysis_worker import AnalysisWorker
 from image_processing.quality import assess_quality, average_frames
-from image_processing.round_detector import RoundTracker
 
 log = logging.getLogger(__name__)
 
@@ -49,16 +51,13 @@ class CameraWorker(QObject):
     error = pyqtSignal(str, str)                # kod, Türkçe mesaj
     disconnected = pyqtSignal(str)              # Türkçe mesaj
     fps_updated = pyqtSignal(float)             # ölçülen okuma hızı
-    analysis_ready = pyqtSignal(object)
-    quality_ready = pyqtSignal(object)          # QualityReport
-        # LiveDiameterResult
-    ai_status = pyqtSignal(bool, str)           # model hazır mı, Türkçe açıklama
 
     def __init__(
         self,
         config: CameraConfig,
         capture_factory: CaptureFactory = opencv_capture_factory,
         grab_interval_ms: int = 0,
+        analysis: AnalysisWorker | None = None,
     ) -> None:
         super().__init__()
         self._config = config
@@ -74,21 +73,11 @@ class CameraWorker(QObject):
         self._last_preview_time = 0.0
         self._fps_window_start = 0.0
         self._fps_window_frames = 0
-        # canlı çap analizi
-        self._live_enabled = False
-        self._roi_fraction = 0.5
-        self._scale: ScaleCalibration | None = None
-        self._analysis_max_hz = 10.0
-        self._last_analysis_time = 0.0
-        self._last_result = None
-        self._tracker = RoundTracker(rescan_interval_s=2.0)
-        self._ai = None
-        self._ai_enabled = False
-        # kalite göstergesi ve kare ortalama
+        # canlı analiz ve kalite ayrı iş parçacığında (AnalysisWorker); burada yalnızca kare önerilir
+        self._analysis = analysis
+        # kare ortalama
         self._avg_n = 1
         self._recent: deque = deque(maxlen=1)
-        self._quality_interval_s = 0.5
-        self._last_quality_time = 0.0
 
     # --- iş parçacığı içinde çalışan slotlar ------------------------------
 
@@ -99,14 +88,6 @@ class CameraWorker(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(self._grab_interval_ms)
         self._timer.timeout.connect(self._grab)
-        try:
-            from ai.learned_detector import LearnedRoundDetector
-
-            self._ai = LearnedRoundDetector()
-            self.ai_status.emit(self._ai.available, self._ai.message_tr)
-        except Exception as exc:  # AI isteğe bağlıdır; hata klasik yöntemi durdurmaz
-            log.warning("AI dedektörü başlatılamadı: %s", exc)
-            self.ai_status.emit(False, f"AI dedektörü başlatılamadı: {exc}")
         log.debug("CameraWorker başlatıldı (iş parçacığı: %s)", threading.current_thread().name)
 
     @pyqtSlot()
@@ -172,6 +153,7 @@ class CameraWorker(QObject):
             log.warning("Yakalama sırasında özellikler okunamadı: %s", exc)
             props_dict = {"error": str(exc)}
         h, w = frame.shape[:2]
+        an = self._analysis
         metadata = {
             "timestamp": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "software_version": SOFTWARE_VERSION,
@@ -183,11 +165,11 @@ class CameraWorker(QObject):
             "dtype": str(frame.dtype),
             "camera": props_dict,
             "live_analysis": (
-                self._last_result.as_dict()
-                if self._live_enabled and self._last_result is not None
+                an.last_result.as_dict()
+                if an is not None and an.live_enabled and an.last_result is not None
                 else None
             ),
-            "scale": self._scale.as_dict() if self._scale is not None else None,
+            "scale": an.scale.as_dict() if an is not None and an.scale is not None else None,
             "frame_average": averaged.as_dict() if averaged is not None else {"n_requested": self._avg_n,
                                                                               "n_used": 1, "notes": []},
             "quality": assess_quality(frame).as_dict(),
@@ -225,63 +207,11 @@ class CameraWorker(QObject):
             return
         self.property_set.emit(result)
 
-    @pyqtSlot(bool)
-    def set_live_analysis(self, enabled: bool) -> None:
-        self._live_enabled = bool(enabled)
-        self._last_result = None
-        self._tracker.reset()
-
-    @pyqtSlot()
-    def rescan_now(self) -> None:
-        self._tracker.reset()
-
-    @pyqtSlot(float)
-    def set_rescan_interval(self, seconds: float) -> None:
-        self._tracker.rescan_interval_s = max(0.2, float(seconds))
-
-    @pyqtSlot(bool)
-    def set_ai_enabled(self, enabled: bool) -> None:
-        self._ai_enabled = bool(enabled) and self._ai is not None and self._ai.available
-        self._tracker.extra_candidate_source = self._ai.candidates if self._ai_enabled else None
-        self._tracker.reset()
-
-    @pyqtSlot(object, float)
-    def set_verifier(self, model, threshold: float) -> None:
-        """AI nesne doğrulayıcı (``ai.verifier.VerifierModel``); None = kapalı."""
-        self._tracker.verifier = model
-        self._tracker.verifier_threshold = float(threshold)
-        self._tracker.reset()
-
-    @pyqtSlot(float)
-    def set_roi_fraction(self, fraction: float) -> None:
-        self._roi_fraction = float(fraction)
-        self._tracker.reset()
-
-    @pyqtSlot(object)
-    def set_scale(self, scale: ScaleCalibration | None) -> None:
-        self._scale = scale
-
     @pyqtSlot(int)
     def set_frame_average(self, n: int) -> None:
         """Yakalamada son ``n`` kare ortalanır (1 = ortalama yok)."""
         self._avg_n = max(1, min(32, int(n)))
         self._recent = deque(list(self._recent)[-self._avg_n:], maxlen=self._avg_n)
-
-    def _maybe_analyze(self, frame: np.ndarray, now: float) -> None:
-        if not self._live_enabled or now - self._last_analysis_time < 1.0 / self._analysis_max_hz:
-            return
-        self._last_analysis_time = now
-        h, w = frame.shape[:2]
-        try:
-            result = analyze_frame(frame, Roi.centered(w, h, self._roi_fraction), self._scale,
-                                   tracker=self._tracker)
-        except Exception as exc:  # analiz hatası kamerayı durdurmamalı
-            log.exception("Canlı analiz hatası")
-            self.error.emit("LIVE_ANALYSIS_FAILED", f"Canlı analiz hatası: {exc}")
-            self._live_enabled = False
-            return
-        self._last_result = result
-        self.analysis_ready.emit(result)
 
     @pyqtSlot()
     def shutdown(self) -> None:
@@ -323,12 +253,6 @@ class CameraWorker(QObject):
         self._latest_frame = frame
         if self._avg_n > 1:
             self._recent.append(frame)
-        if now - self._last_quality_time >= self._quality_interval_s:
-            self._last_quality_time = now
-            try:
-                self.quality_ready.emit(assess_quality(frame))
-            except Exception:  # kalite göstergesi kamerayı durdurmamalı
-                log.exception("Kalite hesabı hatası")
         self._latest_frame_time = now
         self._frame_counter += 1
 
@@ -339,7 +263,8 @@ class CameraWorker(QObject):
             self._fps_window_start = now
             self._fps_window_frames = 0
 
-        self._maybe_analyze(frame, now)
+        if self._analysis is not None:
+            self._analysis.offer(frame, now)   # meşgulse kare atlanır; okuma beklemez
 
         min_dt = 1.0 / self._config.preview_max_fps if self._config.preview_max_fps > 0 else 0.0
         if self._preview_free.is_set() and now - self._last_preview_time >= min_dt:
@@ -399,7 +324,14 @@ class CameraController(QObject):
         super().__init__(parent)
         self._thread = QThread()
         self._thread.setObjectName("CameraWorkerThread")
-        self._worker = CameraWorker(config or CameraConfig(), capture_factory, grab_interval_ms)
+        self._analysis_thread = QThread()
+        self._analysis_thread.setObjectName("AnalysisWorkerThread")
+        self._analysis = AnalysisWorker()
+        self._analysis.moveToThread(self._analysis_thread)
+        self._analysis_thread.started.connect(self._analysis.initialize)
+        self._analysis_thread.finished.connect(self._analysis.deleteLater)
+        self._worker = CameraWorker(config or CameraConfig(), capture_factory, grab_interval_ms,
+                                    analysis=self._analysis)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.initialize)
         self._thread.finished.connect(self._worker.deleteLater)
@@ -411,15 +343,17 @@ class CameraController(QObject):
         self._req_properties.connect(self._worker.request_properties)
         self._req_set_property.connect(self._worker.set_property)
         self._req_shutdown.connect(self._worker.shutdown)
-        self._req_live.connect(self._worker.set_live_analysis)
-        self._req_roi.connect(self._worker.set_roi_fraction)
-        self._req_scale.connect(self._worker.set_scale)
-        self._req_rescan.connect(self._worker.rescan_now)
-        self._req_rescan_interval.connect(self._worker.set_rescan_interval)
-        self._req_ai.connect(self._worker.set_ai_enabled)
-        self._req_verifier.connect(self._worker.set_verifier)
+        an = self._analysis
+        self._req_live.connect(an.set_live_analysis)
+        self._req_roi.connect(an.set_roi_fraction)
+        self._req_scale.connect(an.set_scale)
+        self._req_rescan.connect(an.rescan_now)
+        self._req_rescan_interval.connect(an.set_rescan_interval)
+        self._req_ai.connect(an.set_ai_enabled)
+        self._req_verifier.connect(an.set_verifier)
         self._req_average.connect(self._worker.set_frame_average)
-        self._worker.ai_status.connect(self._on_ai_status)
+        an.ai_status.connect(self._on_ai_status)
+        an.error.connect(self.error)
         self.ai_available = False
         self.ai_message = "AI durumu bekleniyor…"
 
@@ -433,12 +367,13 @@ class CameraController(QObject):
         self._worker.error.connect(self.error)
         self._worker.disconnected.connect(self.disconnected)
         self._worker.fps_updated.connect(self.fps_updated)
-        self._worker.analysis_ready.connect(self.analysis_ready)
-        self._worker.quality_ready.connect(self.quality_ready)
+        an.analysis_ready.connect(self.analysis_ready)
+        an.quality_ready.connect(self.quality_ready)
         self._running = False
 
     def start(self) -> None:
         if not self._running:
+            self._analysis_thread.start()
             self._thread.start()
             self._running = True
 
@@ -490,6 +425,8 @@ class CameraController(QObject):
             return True
         self._req_shutdown.emit()
         finished = self._thread.wait(timeout_ms)
+        self._analysis_thread.quit()
+        finished = self._analysis_thread.wait(timeout_ms) and finished
         if not finished:
             # Bazı sürücüler bağlantı koptuğunda read() içinde asılı kalabilir.
             log.error("Kamera iş parçacığı %d ms içinde durmadı", timeout_ms)

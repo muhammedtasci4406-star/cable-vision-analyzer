@@ -208,14 +208,59 @@ def analyze_frame(
         # Çok küçük yuvarlaklar (yazıdaki "O" harfi, toz, vida başı) birincil nesne olmaz
         min_d = MIN_ROUND_FRACTION * min(roi.w, roi.h)
         objs = [o for o in objs if o.outer_d.value is not None and o.outer_d.value >= min_d]
+        objs = promote_container(objs)
         if objs:
             if objs[0].status is not MeasurementStatus.OK:
                 # Düşük güvenli yuvarlak + çerçeveyi geçen net kablo silüeti → yan görünüş öncelikli
                 side = _analyze_silhouette(roi, gray, scale, t0)
                 if side.kind is ShapeKind.SIDE and side.status is MeasurementStatus.OK:
                     return side
-            return _round_result(roi, objs, scale, t0, full, next_s)
+            res = _round_result(roi, objs, scale, t0, full, next_s)
+            if full and (roi.w < w_img or roi.h < h_img) and _container_outside_roi(frame, roi, objs[0]):
+                from dataclasses import replace as _replace
+                res = _replace(res, status=MeasurementStatus.LOW_CONFIDENCE, warnings=(
+                    "Çerçevenin kenarlarına taşan büyük bir nesne var: ölçülen yuvarlak, kablonun İÇİNDEKİ bir "
+                    "damar olabilir. Çerçeveyi büyütün (Çerçeve %100) veya kamerayı uzaklaştırın.",) + res.warnings)
+            return res
     return _analyze_silhouette(roi, gray, scale, t0)
+
+
+def _container_outside_roi(frame: np.ndarray, roi: Roi, primary: RoundObject) -> bool:
+    """Tüm karede (küçültülmüş, hızlı) birincil yuvarlağı içine alan ve çerçeveden taşan daha büyük
+    bir yuvarlak var mı? Varsa çerçeve kabloyu kesiyor ve ölçülen nesne bir damardır."""
+    h, w = frame.shape[:2]
+    s = min(1.0, 480.0 / max(h, w))
+    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+    small = cv2.resize(g, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+    px, py = (primary.center[0] + roi.x) * s, (primary.center[1] + roi.y) * s
+    pr = primary.radius * s
+    for o in detect_round_objects(small, max_objects=5):
+        d = math.hypot(o.center[0] - px, o.center[1] - py)
+        if o.radius >= 1.4 * pr and d + pr <= 1.1 * o.radius and o.outer.support >= 0.6:
+            ox, oy, r = o.center[0] / s, o.center[1] / s, o.radius / s
+            if ox - r < roi.x - 2 or oy - r < roi.y - 2 or ox + r > roi.x + roi.w + 2 or oy + r > roi.y + roi.h + 2:
+                return True
+    return False
+
+
+def promote_container(objs: list[RoundObject]) -> list[RoundObject]:
+    """Kablo uç kesitinde damarlar kılıftan daha belirgin kenar verebilir; dedektör bu yüzden
+    bir damarı birincil nesne seçiyordu (v0.6: "dış çap zar zor bulunuyor"). Başka nesneleri
+    tamamen içine alan, kenar desteği yeterli büyük nesne birincil yapılır."""
+    if len(objs) < 2:
+        return objs
+    objs = list(objs)
+    changed = True
+    while changed:
+        changed = False
+        p = objs[0]
+        for i, o in enumerate(objs[1:], 1):
+            d = math.hypot(o.center[0] - p.center[0], o.center[1] - p.center[1])
+            if o.radius >= 1.3 * p.radius and d + p.radius <= 1.05 * o.radius and o.outer.support >= 0.6:
+                objs.insert(0, objs.pop(i))
+                changed = True
+                break
+    return objs
 
 
 def _round_result(roi: Roi, objs, scale, t0, full_scan: bool, next_s) -> LiveDiameterResult:
@@ -269,6 +314,11 @@ def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0) -> LiveDiameterRe
     perimeter = cv2.arcLength(contour, True)
     circularity = 4 * math.pi * area / (perimeter**2) if perimeter > 0 else 0.0
 
+    if all(touches) and area > 0.6 * gray.size:
+        return _failed(
+            roi, MeasurementStatus.CABLE_NOT_FOUND,
+            "Nesne çerçeveden büyük (dört kenara da taşıyor): çerçeveyi büyütün (Çerçeve %100) veya "
+            "kamerayı uzaklaştırın; kablo görüntünün yaklaşık üçte birini kaplamalı", t0, circularity=circularity)
     if not any(touches) and circularity >= ROUND_MIN_CIRCULARITY:
         res = _measure_round(gray_f, mask, contour, fg_level, bg_level)
         kind = ShapeKind.ROUND

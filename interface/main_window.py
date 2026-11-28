@@ -454,7 +454,7 @@ class MainWindow(QMainWindow):
         # --- canlı analiz
         self.live_check = QCheckBox("Canlı çap analizi (sarı çerçeve içinde)")
         self.roi_combo = QComboBox()
-        for label, frac in (("%30", 0.3), ("%50", 0.5), ("%70", 0.7), ("%90", 0.9)):
+        for label, frac in (("%30", 0.3), ("%50", 0.5), ("%70", 0.7), ("%90", 0.9), ("%100 (tüm kare)", 1.0)):
             self.roi_combo.addItem(label, frac)
         self.roi_combo.setCurrentIndex(3)   # %90
         self.diameter_label = QLabel("—")

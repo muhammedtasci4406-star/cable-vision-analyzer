@@ -362,13 +362,34 @@ class CameraManager:
             )
 
         warnings: list[str] = []
+        # Format (FOURCC) çözünürlükten ÖNCE istenmelidir: DirectShow aksi halde YUY2'de kalır
+        # ve 1920×1080'de kare hızı ~5–15 FPS'e düşer.
+        fourcc = (self.config.preferred_fourcc or "").strip()
+        if len(fourcc) == 4:
+            _safe_set(cap, cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*fourcc))
         if width and height:
             ok_w = _safe_set(cap, cv2.CAP_PROP_FRAME_WIDTH, width)
             ok_h = _safe_set(cap, cv2.CAP_PROP_FRAME_HEIGHT, height)
             if not (ok_w and ok_h):
                 warnings.append("Kamera çözünürlük ayarını kabul etmedi; varsayılan kullanılıyor.")
 
+        if self.config.preferred_fps and self.config.preferred_fps > 0:
+            _safe_set(cap, cv2.CAP_PROP_FPS, self.config.preferred_fps)
+
         ok, frame = self._read_first_frame(cap, attempts=30)
+        if (not ok or frame is None) and len(fourcc) == 4:
+            # Bazı kameralar istenen formatta kare vermez: formatsız yeniden aç
+            _safe_release(cap)
+            log.warning("Kamera %s formatında kare vermedi; varsayılan formatla yeniden deneniyor", fourcc)
+            try:
+                cap = self._factory(index, backend_api(backend))
+            except Exception as exc:
+                raise CameraOpenError(f"Kamera {index} ({backend}) açılamadı", detail=str(exc)) from exc
+            if width and height:
+                _safe_set(cap, cv2.CAP_PROP_FRAME_WIDTH, width)
+                _safe_set(cap, cv2.CAP_PROP_FRAME_HEIGHT, height)
+            ok, frame = self._read_first_frame(cap, attempts=30)
+            warnings.append(f"Kamera {fourcc} formatını desteklemiyor; kare hızı düşük olabilir.")
         if not ok or frame is None:
             _safe_release(cap)
             raise CameraOpenError(
@@ -382,6 +403,10 @@ class CameraManager:
                 f"İstenen çözünürlük {width}×{height} uygulanamadı; gerçek kare {w}×{h}."
             )
 
+        actual = decode_fourcc(_safe_get(cap, cv2.CAP_PROP_FOURCC) or 0.0)
+        if len(fourcc) == 4 and actual and actual.upper() != fourcc.upper():
+            warnings.append(f"İstenen görüntü formatı {fourcc}, kamera {actual} kullanıyor: 1920×1080'de "
+                            "kare hızı düşük olabilir (DSHOW arka ucunu deneyin).")
         info = CameraInfo(index, backend, f"Kamera {index} ({backend})", w, h)
         self._session = _OpenSession(
             capture=cap,

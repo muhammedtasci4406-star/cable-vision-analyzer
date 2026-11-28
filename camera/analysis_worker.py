@@ -1,0 +1,155 @@
+"""Canlı analiz iş parçacığı (v0.7).
+
+v0.6'ya kadar canlı çap analizi ve kalite hesabı kamera iş parçacığında, kare okuma ile
+aynı döngüde çalışıyordu. 1920×1080 karede bir analiz 40–150 ms sürdüğünde kamera
+okuması bekliyor ve okuma hızı 30 FPS'ten ~13 FPS'e düşüyordu.
+
+Şimdi:
+
+* ``CameraWorker`` yalnızca kare okur ve önizlemeye gönderir (kamera hızında).
+* ``AnalysisWorker`` kendi ``QThread``'inde çalışır. Kamera iş parçacığı her karede
+  ``offer()`` çağırır; analiz meşgulse veya zamanı gelmemişse kare **atlanır** (kuyruk
+  birikmez, gecikme büyümez). Böylece analiz yavaş olsa da önizleme akıcı kalır.
+* Analiz durumu (takipçi, ölçek, ROI, AI) yalnızca bu iş parçacığında değiştirilir.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+
+import numpy as np
+from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot
+
+from image_processing.live_diameter import Roi, ScaleCalibration, analyze_frame
+from image_processing.quality import assess_quality
+from image_processing.round_detector import RoundTracker
+
+log = logging.getLogger(__name__)
+
+
+class AnalysisWorker(QObject):
+    analysis_ready = pyqtSignal(object)         # LiveDiameterResult
+    quality_ready = pyqtSignal(object)          # QualityReport
+    ai_status = pyqtSignal(bool, str)
+    error = pyqtSignal(str, str)
+    _process = pyqtSignal(object, float, bool, bool)   # kare, zaman, canlı analiz?, kalite?
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._busy = threading.Event()
+        self._lock = threading.Lock()
+        self.live_enabled = False
+        self.roi_fraction = 0.5
+        self.scale: ScaleCalibration | None = None
+        self.analysis_max_hz = 10.0
+        self.quality_interval_s = 0.5
+        self.last_result = None
+        self.last_processing_ms: float | None = None
+        self._last_analysis_time = -1e9
+        self._last_quality_time = -1e9
+        self._tracker = RoundTracker(rescan_interval_s=2.0)
+        self._ai = None
+        self._ai_enabled = False
+        self._process.connect(self._run)
+
+    # --- kamera iş parçacığından çağrılır (iş parçacığı güvenli) -----------
+
+    def offer(self, frame: np.ndarray, now: float | None = None) -> bool:
+        """Kareyi analize önerir. Kabul edilirse True (kare kopyalanmaz; çağıran değiştirmemeli)."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self._busy.is_set():
+                return False
+            # görev oranı ≤ %50: analiz T ms sürüyorsa iki başlangıç arası en az 2T (GIL'i kamera/arayüzle paylaşır)
+            min_dt = max(1.0 / self.analysis_max_hz, 2.0 * (self.last_processing_ms or 0.0) / 1000.0)
+            do_live = self.live_enabled and now - self._last_analysis_time >= min_dt
+            do_quality = now - self._last_quality_time >= self.quality_interval_s
+            if not (do_live or do_quality):
+                return False
+            if do_live:
+                self._last_analysis_time = now
+            if do_quality:
+                self._last_quality_time = now
+            self._busy.set()
+        self._process.emit(frame, now, do_live, do_quality)
+        return True
+
+    @property
+    def busy(self) -> bool:
+        return self._busy.is_set()
+
+    # --- analiz iş parçacığında çalışan slotlar ----------------------------
+
+    @pyqtSlot()
+    def initialize(self) -> None:
+        try:
+            from ai.learned_detector import LearnedRoundDetector
+
+            self._ai = LearnedRoundDetector()
+            self.ai_status.emit(self._ai.available, self._ai.message_tr)
+        except Exception as exc:  # AI isteğe bağlıdır
+            log.warning("AI dedektörü başlatılamadı: %s", exc)
+            self.ai_status.emit(False, f"AI dedektörü başlatılamadı: {exc}")
+
+    @pyqtSlot(object, float, bool, bool)
+    def _run(self, frame: np.ndarray, now: float, do_live: bool, do_quality: bool) -> None:
+        try:
+            if do_quality:
+                try:
+                    self.quality_ready.emit(assess_quality(frame))
+                except Exception:
+                    log.exception("Kalite hesabı hatası")
+            if do_live and self.live_enabled:
+                h, w = frame.shape[:2]
+                t0 = time.perf_counter()
+                try:
+                    result = analyze_frame(frame, Roi.centered(w, h, self.roi_fraction), self.scale,
+                                           tracker=self._tracker)
+                except Exception as exc:  # analiz hatası kamerayı durdurmamalı
+                    log.exception("Canlı analiz hatası")
+                    self.error.emit("LIVE_ANALYSIS_FAILED", f"Canlı analiz hatası: {exc}")
+                    self.live_enabled = False
+                    return
+                self.last_processing_ms = (time.perf_counter() - t0) * 1000.0
+                if self.live_enabled:          # bu arada kapatıldıysa sonucu gönderme
+                    self.last_result = result
+                    self.analysis_ready.emit(result)
+        finally:
+            self._busy.clear()
+
+    @pyqtSlot(bool)
+    def set_live_analysis(self, enabled: bool) -> None:
+        self.live_enabled = bool(enabled)
+        self.last_result = None
+        self._tracker.reset()
+
+    @pyqtSlot()
+    def rescan_now(self) -> None:
+        self._tracker.reset()
+
+    @pyqtSlot(float)
+    def set_rescan_interval(self, seconds: float) -> None:
+        self._tracker.rescan_interval_s = max(0.2, float(seconds))
+
+    @pyqtSlot(bool)
+    def set_ai_enabled(self, enabled: bool) -> None:
+        self._ai_enabled = bool(enabled) and self._ai is not None and self._ai.available
+        self._tracker.extra_candidate_source = self._ai.candidates if self._ai_enabled else None
+        self._tracker.reset()
+
+    @pyqtSlot(object, float)
+    def set_verifier(self, model, threshold: float) -> None:
+        self._tracker.verifier = model
+        self._tracker.verifier_threshold = float(threshold)
+        self._tracker.reset()
+
+    @pyqtSlot(float)
+    def set_roi_fraction(self, fraction: float) -> None:
+        self.roi_fraction = float(fraction)
+        self._tracker.reset()
+
+    @pyqtSlot(object)
+    def set_scale(self, scale: ScaleCalibration | None) -> None:
+        self.scale = scale

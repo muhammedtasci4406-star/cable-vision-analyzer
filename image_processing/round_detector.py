@@ -233,25 +233,30 @@ def generate_candidates(gray: np.ndarray, extra: list[Candidate] | None = None,
 # --------------------------------------------------------------------------
 
 
-def _ray_peaks(grad_mag: np.ndarray, cand: Candidate, r_lo: float, r_hi: float):
+def _ray_peaks(grad_mag: np.ndarray, cand: Candidate, r_lo: float, r_hi: float, min_peak: float = 4.0,
+               noise_q: float = 50.0):
     """Her ışın için anlamlı gradyan tepeleri: (açı indeksi, yarıçap, büyüklük) listesi."""
     radii = np.arange(r_lo, r_hi, RAY_STEP, dtype=np.float32)
     th = np.linspace(0, 2 * math.pi, N_RAYS, endpoint=False).astype(np.float32)
     mx = (cand.cx + np.outer(np.cos(th), radii)).astype(np.float32)
     my = (cand.cy + np.outer(np.sin(th), radii)).astype(np.float32)
     prof = cv2.remap(grad_mag, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-    noise = float(np.median(prof)) + 1e-3
-    thr = max(4.0, 3.0 * noise)
-    peaks = []
-    for k in range(N_RAYS):
-        p = prof[k]
-        loc = np.flatnonzero((p[1:-1] > p[:-2]) & (p[1:-1] >= p[2:]) & (p[1:-1] > thr)) + 1
-        for i in loc:
-            a, b, c = p[i - 1], p[i], p[i + 1]
-            den = a - 2 * b + c
-            off = 0.5 * (a - c) / den if den != 0 else 0.0
-            off = float(np.clip(off, -0.5, 0.5))
-            peaks.append((k, float(radii[i] + off * RAY_STEP), float(b)))
+    # Gürültü düzeyi: profil dağılımının ``noise_q`` yüzdeliği. Bulanık görüntüde kenar profilin büyük kısmını
+    # kapladığında medyan kenarın kendisine çıkar; damar analizi bu yüzden 25. yüzdeliği kullanır.
+    noise = float(np.percentile(prof, noise_q)) + 1e-3
+    thr = max(min_peak, 3.0 * noise)
+    # v0.7: vektörel tepe bulma (eskiden ışın başına Python döngüsü; GIL'i uzun süre tutuyordu)
+    if prof.shape[1] < 3:
+        return [], th
+    a, b, c = prof[:, :-2], prof[:, 1:-1], prof[:, 2:]
+    kk, ii = np.nonzero((b > a) & (b >= c) & (b > thr))
+    if len(kk) == 0:
+        return [], th
+    pa, pb, pc = a[kk, ii].astype(np.float64), b[kk, ii].astype(np.float64), c[kk, ii].astype(np.float64)
+    den = pa - 2 * pb + pc
+    off = np.clip(np.where(den != 0, 0.5 * (pa - pc) / np.where(den != 0, den, 1.0), 0.0), -0.5, 0.5)
+    rr = radii[ii + 1].astype(np.float64) + off * RAY_STEP
+    peaks = list(zip(kk.tolist(), rr.tolist(), pb.tolist()))
     return peaks, th
 
 
@@ -336,7 +341,7 @@ def _ransac_circles(xy, rays, mag, cand: Candidate, rng: np.random.Generator,
         idx = np.flatnonzero(active)
         if len(idx) < 12:
             break
-        picks = np.stack([rng.choice(idx, 3, replace=False) for _ in range(iters)])
+        picks = idx[rng.integers(0, len(idx), size=(iters, 3))]   # v0.7: vektörel örnekleme
         p = xy[picks]                                   # (iters, 3, 2)
         x1, y1 = p[:, 0, 0], p[:, 0, 1]
         x2, y2 = p[:, 1, 0], p[:, 1, 1]
@@ -349,6 +354,7 @@ def _ransac_circles(xy, rays, mag, cand: Candidate, rng: np.random.Generator,
         uy = (s1 * (x3 - x2) + s2 * (x1 - x3) + s3 * (x2 - x1)) / d
         r = np.hypot(x1 - ux, y1 - uy)
         ok &= (r >= 0.15 * cand.r) & (r <= 1.6 * cand.r) & (np.hypot(ux - cand.cx, uy - cand.cy) <= 0.5 * cand.r)
+        ok &= (picks[:, 0] != picks[:, 1]) & (picks[:, 1] != picks[:, 2]) & (picks[:, 0] != picks[:, 2])
         ok &= (rays[picks[:, 0]] != rays[picks[:, 1]]) & (rays[picks[:, 1]] != rays[picks[:, 2]]) \
             & (rays[picks[:, 0]] != rays[picks[:, 2]])
         if not ok.any():
@@ -358,8 +364,12 @@ def _ransac_circles(xy, rays, mag, cand: Candidate, rng: np.random.Generator,
         inl = (np.abs(dist - r[:, None]) < np.maximum(1.0, rel_tol * r)[:, None]) & active[None, :]
         # skor: her ışından en güçlü tek tepe
         score = np.zeros(len(r))
-        for j in np.argsort(-inl.sum(axis=1))[:40]:   # en çok iç noktalı 40 hipotez
-            score[j] = _ray_score(inl[j], rays, mag)[0]
+        top = np.argsort(-inl.sum(axis=1))[:40]        # en çok iç noktalı 40 hipotez
+        jj, pp = np.nonzero(inl[top])
+        if len(jj):
+            best = np.zeros((len(top), N_RAYS))
+            np.maximum.at(best, (jj, rays[pp]), mag[pp])
+            score[top] = best.sum(axis=1)
         j = int(np.argmax(score))
         cx, cy, rr = float(ux[j]), float(uy[j]), float(r[j])
         for _ in range(2):  # en küçük kareler ile iyileştir
@@ -436,10 +446,13 @@ def _fit_edge_near(xy, rays, mag, circle) -> EdgeFit | None:
 
 
 def measure_candidate(grad_mag: np.ndarray, cand: Candidate, object_id: int = 0,
-                      search: tuple[float, float] = (0.25, 1.45), seed: int = 0) -> RoundObject | None:
+                      search: tuple[float, float] = (0.25, 1.45), seed: int = 0,
+                      min_peak: float = 4.0, noise_q: float = 50.0) -> RoundObject | None:
+    """``min_peak``: anlamlı gradyan tepesinin alt sınırı. Odağı tam olmayan webcam görüntüsünde
+    (kenar genişliği 8–13 px) kenar gradyanı 3–6 düzeyine iner; uç kesit damar analizi 2,0 kullanır."""
     h, w = grad_mag.shape
     r_hi = min(cand.r * search[1] + 4, 1.5 * max(h, w))
-    peaks, th = _ray_peaks(grad_mag, cand, max(2.0, cand.r * search[0]), r_hi)
+    peaks, th = _ray_peaks(grad_mag, cand, max(2.0, cand.r * search[0]), r_hi, min_peak, noise_q)
     if len(peaks) < 12:
         return None
     xy, rays, mag = _peaks_xy(peaks, th, cand)

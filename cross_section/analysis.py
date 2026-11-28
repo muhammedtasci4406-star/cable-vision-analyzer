@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import cv2
@@ -39,6 +39,7 @@ from image_processing.round_detector import (
 )
 
 COVERAGE_K = 2.0
+ESTIMATED_CORE_METHOD = "kesit_damar_komsu_mesafe_v1"
 CORE_R_RANGE = (0.07, 0.58)       # damar yarıçapı / dış yarıçap
 MIN_CORE_SUPPORT = 0.5
 
@@ -115,6 +116,8 @@ class CrossSectionResult:
         for c in self.cores:
             cd, kd = c.core_diameter, c.conductor_diameter
             t = f"Damar {c.index}: {c.color or 'renk ?'}, damar Ø {cd.value:.2f} {cd.unit}"
+            if cd.method == ESTIMATED_CORE_METHOD:
+                t += " (TAHMİNİ: komşu damar uzaklığından)"
             t += f", iletken Ø {kd.value:.2f} {kd.unit}" if kd.value is not None else ", iletken Ø görünmüyor"
             if c.conductor_area_mm2 is not None:
                 t += f", geometrik alan {c.conductor_area_mm2:.1f} mm²"
@@ -220,7 +223,7 @@ def _hough_candidates(gray: np.ndarray, cx, cy, R) -> list[Candidate]:
 
 
 def _expand(grad, o: RoundObject, lo: float, hi: float, limit_r: float | None = None,
-            limit_c: tuple[float, float] | None = None) -> RoundObject | None:
+            limit_c: tuple[float, float] | None = None, min_peak: float = 4.0) -> RoundObject | None:
     """Aynı merkezli, daha büyük bir kenar var mı? (ör. iletken sanılan çemberin dışındaki yalıtım)"""
     (ox, oy), r = o.outer.center, o.outer.major / 2
     if limit_r is not None:   # arama, kılıfın içinde kalsın (kılıf kenarı "damar" seçilmesin)
@@ -228,7 +231,8 @@ def _expand(grad, o: RoundObject, lo: float, hi: float, limit_r: float | None = 
         if hi <= lo:
             return None
     mid = r * (lo + hi) / 2
-    big = measure_candidate(grad, Candidate(ox, oy, mid, "GENISLET"), 0, search=(lo * r / mid, hi * r / mid))
+    big = measure_candidate(grad, Candidate(ox, oy, mid, "GENISLET"), 0, search=(lo * r / mid, hi * r / mid),
+                            min_peak=min_peak, noise_q=25.0 if min_peak < 4.0 else 50.0)
     if big is None:
         return None
     (bx, by), br = big.outer.center, big.outer.major / 2
@@ -283,81 +287,27 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
                         "olabilir, bulunan dış çap küçük çıkabilir. Kesiti açık renkli düz bir zemine koyun.")
     od = _to_unit(D, _fit_u(outer.outer), mm_per_px, scale_id, method)
 
-    # --- damar adayları
-    cands = _hough_candidates(gray, cx, cy, R) + _metal_candidates(bgr, cx, cy, R)
-    for o in objs:   # dedektörün iç nesneleri de aday
-        if o is not outer and o.outer.major / 2 < CORE_R_RANGE[1] * R:
-            cands.append(Candidate(o.outer.center[0], o.outer.center[1], o.outer.major / 2, "DEDEKTOR"))
-    measured: list[RoundObject] = []
-    for i, c in enumerate(cands):
-        o = measure_candidate(grad, c, i, search=(0.55, 1.35))
-        if o is None:
-            continue
-        (ox, oy), r = o.outer.center, o.outer.major / 2
-        if not (CORE_R_RANGE[0] * R <= r <= CORE_R_RANGE[1] * R):
-            continue
-        if math.hypot(ox - cx, oy - cy) + r > 1.02 * R or o.outer.support < MIN_CORE_SUPPORT:
-            continue
-        if o.outer.minor / o.outer.major < 0.8:
-            continue
-        measured.append(o)
-
-    def score(o):
-        return o.outer.support * (1.0 + (0.3 if o.inner is not None else 0.0))
-
-    chosen: list[RoundObject] = []
-    for o in sorted(measured, key=score, reverse=True):
-        (ox, oy), r = o.outer.center, o.outer.major / 2
-        ok = True
-        for c in chosen:
-            (qx, qy), q = c.outer.center, c.outer.major / 2
-            if math.hypot(ox - qx, oy - qy) < 0.8 * (r + q):
-                ok = False
-                break
-        if ok:
-            chosen.append(o)
-    # iletken çemberinin kendisi (yalıtımsız) damar sanılmasın: başka bir damarın içinde kalan çember atılır
-    chosen = [o for o in chosen if not any(
-        c is not o and math.hypot(o.outer.center[0] - c.outer.center[0], o.outer.center[1] - c.outer.center[1])
-        + o.outer.major / 2 <= c.outer.major / 2 * 1.05 for c in chosen)]
-    # sıralama: saat yönünde, en üstten
-    chosen.sort(key=lambda o: (math.atan2(o.outer.center[1] - cy, o.outer.center[0] - cx) + math.pi / 2) % (2 * math.pi))
-
-    # İletken sınırı çoğu zaman yalıtım sınırından daha güçlü kenardır: seçilen çemberin dışında
-    # eşmerkezli bir kenar (yalıtım) varsa damar odur, seçilen çember iletkendir.
-    pairs = []
-    single = len(chosen) == 1 and math.hypot(chosen[0].outer.center[0] - cx, chosen[0].outer.center[1] - cy) < 0.1 * R
-    r_max = 0.92 * R if single else CORE_R_RANGE[1] * R      # tek damarlı kablo: yalıtım kılıfa eşmerkezli
-    for o in chosen:
-        big = _expand(grad, o, 1.2, 2.1, limit_r=R, limit_c=(cx, cy))
-        if big is not None and big.outer.support >= MIN_CORE_SUPPORT and big.outer.major / 2 <= r_max \
-                and abs(big.outer.major - D) > 0.04 * D:
-            pairs.append((big, o.outer))
-        else:
-            pairs.append((o, o.inner))
-    # genişletilen damarlar birbirine binmemeli
-    final = []
-    for big, cond in sorted(pairs, key=lambda p: -p[0].outer.support):
-        (bx, by), br = big.outer.center, big.outer.major / 2
-        if all(math.hypot(bx - f.outer.center[0], by - f.outer.center[1]) >= 0.8 * (br + f.outer.major / 2)
-               for f, _ in final):
-            final.append((big, cond))
-    final.sort(key=lambda p: (math.atan2(p[0].outer.center[1] - cy, p[0].outer.center[0] - cx) + math.pi / 2)
-               % (2 * math.pi))
+    # --- damar analizi (v0.7): küçültülmüş görüntüde, sonra tam çözünürlüğe çevrilir
+    found, core_notes = _find_cores(bgr, objs, outer, cx, cy, R)
+    warnings.extend(core_notes)
 
     cores = []
-    for i, (o, inner) in enumerate(final, 1):
-        (ox, oy), r = o.outer.center, o.outer.major / 2
-        kd_px = inner.major if inner is not None and 0.3 < inner.major / o.outer.major < 0.95 else None
-        col = _color_name(_ring_color(bgr, ox, oy, r, (kd_px or 0) / 2))
-        kd = _to_unit(kd_px, _fit_u(inner) if kd_px else None, mm_per_px, scale_id, method)
+    for i, fc in enumerate(found, 1):
+        ox, oy, r = fc.cx, fc.cy, fc.r
+        kd_px = 2 * fc.cond_r if fc.cond_r is not None and 0.3 < fc.cond_r / r < 0.95 else None
+        col = fc.color
+        core_mv = _to_unit(2 * r, fc.u_d, mm_per_px, scale_id, method)
+        if fc.estimated:
+            core_mv = replace(core_mv, method=ESTIMATED_CORE_METHOD, notes=core_mv.notes + (
+                "TAHMİNİ: damar yalıtım sınırı görülmedi; çap, damarların birbirine değdiği varsayımıyla "
+                "komşu damar merkez uzaklığından çıkarıldı.",))
+        kd = _to_unit(kd_px, fc.cond_u_d if kd_px is not None else None, mm_per_px, scale_id, method)
         area = secs = None
         if kd.unit == UNIT_MM and kd.value is not None:
             area = math.pi * kd.value ** 2 / 4
             secs = tuple(s for s in NOMINAL_SECTIONS if FILL_RANGE[0] * area <= s <= FILL_RANGE[1] * area)
-        cores.append(CoreMeasurement(i, (float(ox), float(oy)),
-                                     _to_unit(o.outer.major, _fit_u(o.outer), mm_per_px, scale_id, method),
-                                     kd, col, float(o.outer.support), area, secs or ()))
+        cores.append(CoreMeasurement(i, (float(ox), float(oy)), core_mv, kd, col, float(fc.support), area,
+                                     secs or ()))
     n = len(cores) if cores else None
     if n is None:
         warnings.append("Kılıfın içinde damar bulunamadı (tek damarlı/dolu kesit, odak veya ışık sorunu olabilir)")
@@ -410,7 +360,12 @@ def draw_cross_section_overlay(image: np.ndarray, res: CrossSectionResult) -> np
     for c in res.cores:
         x, y = c.center_px
         rp = _px(c.core_diameter, res) / 2
-        cv2.circle(out, (int(x), int(y)), int(rp), (60, 230, 60), 2 * t, cv2.LINE_AA)
+        est = c.core_diameter.method == ESTIMATED_CORE_METHOD
+        if est:   # tahmini damar sınırı: kesikli turuncu
+            for a0 in range(0, 360, 20):
+                cv2.ellipse(out, (int(x), int(y)), (int(rp), int(rp)), 0, a0, a0 + 10, (0, 140, 255), 2 * t, cv2.LINE_AA)
+        else:
+            cv2.circle(out, (int(x), int(y)), int(rp), (60, 230, 60), 2 * t, cv2.LINE_AA)
         if c.conductor_diameter.value is not None:
             kp = rp * c.conductor_diameter.value / c.core_diameter.value
             cv2.circle(out, (int(x), int(y)), int(kp), (255, 140, 40), t, cv2.LINE_AA)
@@ -428,3 +383,348 @@ def _px(mv: MeasuredValue, res: CrossSectionResult) -> float:
         return mv.value
     k = res.outer_diameter.value / res.outer_diameter_px
     return mv.value / k
+
+
+# ---------------------------------------------------------------------------
+# v0.7 damar bulucu
+# ---------------------------------------------------------------------------
+#
+# v0.6'nın gerçek 3x2,5 kabloda yalnızca 1 damar bulmasının nedeni (kullanıcı ekran görüntüsü:
+# dış 1053 px, "damar" 593 px): damar demetini çevreleyen dolgu/yatak sınırı, tek tek damarlardan
+# daha güçlü ve daha tam bir çember kenarı veriyordu. Seçim açgözlüydü (en güçlü çember önce) ve
+# "başka bir damarın içinde kalan çember iletkendir" kuralı, zarfın içindeki üç gerçek damarı sildi.
+#
+# Yeni yaklaşım:
+# 1. Damar analizi kablo çapı ≈ CORE_ANALYSIS_D px olacak şekilde küçültülmüş kırpıntıda yapılır
+#    (1053 px'lik kesitte ~4–6 kat hızlı; sonuçlar tam çözünürlüğe geri çevrilir).
+# 2. Aday kaynakları: Hough, iletken (bakır/alüminyum) lekeleri (beyaz dengesi düzeltilmiş Lab),
+#    renk kümeleri (yalıtım renkleri), yoğun dizilim hipotezleri (n = 2…5 birbirine değen damar),
+#    dedektörün iç nesneleri.
+# 3. **Zarf reddi:** içinde birbirine binmeyen en az iki aday çember bulunan çember damar değildir.
+# 4. Yalıtım sınırı görünmeyen damarda (iletken bulundu, yalıtım kenarı zayıf) damar çapı, komşu
+#    damar merkez uzaklığından çıkarılır ve TAHMİNİ olarak işaretlenir.
+
+CORE_ANALYSIS_D = 520.0
+CORE_MIN_PEAK = 2.0
+
+
+@dataclass
+class FoundCore:
+    cx: float
+    cy: float
+    r: float
+    u_d: float | None
+    cond_r: float | None
+    cond_u_d: float | None
+    support: float
+    estimated: bool = False
+    color: str | None = None
+
+
+def _white_balance(bgr: np.ndarray, cx, cy, R) -> np.ndarray:
+    """Kılıf halkası (çoğunlukla gri/beyaz/siyah PVC) nötr kabul edilerek gri-dünya düzeltmesi."""
+    h, w = bgr.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    d = np.hypot(xx - cx, yy - cy)
+    ring = bgr[(d > 0.86 * R) & (d < 0.97 * R)].astype(np.float32)
+    if len(ring) < 50:
+        return bgr
+    med = np.median(ring, axis=0)
+    if med.mean() < 50 or med.max() / max(med.min(), 1.0) > 1.6:   # koyu veya belirgin renkli kılıf
+        return bgr
+    gain = med.mean() / np.maximum(med, 1.0)
+    return np.clip(bgr.astype(np.float32) * gain, 0, 255).astype(np.uint8)
+
+
+def _lab(bgr: np.ndarray) -> np.ndarray:
+    """L 0..100, a/b işaretli (float32)."""
+    return cv2.cvtColor(bgr.astype(np.float32) / 255.0, cv2.COLOR_BGR2LAB)
+
+
+def _color_name_hue(bgr_med: np.ndarray) -> str:
+    """Renk adı ton açısına göre (ışık şiddetinden daha az etkilenir). Yalnızca bilgi amaçlı."""
+    L, a, b = _lab(np.uint8([[np.clip(bgr_med, 0, 255)]]))[0, 0]
+    chroma = math.hypot(a, b)
+    hue = math.degrees(math.atan2(b, a)) % 360
+    if chroma < 13:
+        return "siyah" if L < 30 else ("gri" if L < 78 else "beyaz")
+    if 200 <= hue <= 310:
+        return "mavi"
+    if 85 <= hue < 200:
+        return "yeşil-sarı"
+    if (hue < 45 or hue > 330) and chroma > 45 and L > 30:
+        return "kırmızı"
+    if hue < 85 or hue > 330:
+        return "kahverengi" if L < 62 else "turuncu/bakır"
+    return _color_name(np.asarray(bgr_med, float))
+
+
+def _metal_mask(bgr_wb: np.ndarray) -> np.ndarray:
+    lab = _lab(bgr_wb)
+    L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
+    chroma = np.hypot(a, b)
+    hue = np.degrees(np.arctan2(b, a)) % 360
+    copper = (hue > 30) & (hue < 80) & (chroma > 22) & (L > 45)
+    alu = (chroma < 8) & (L > 78)
+    return copper, alu
+
+
+def _metal_candidates_v2(bgr_wb: np.ndarray, cx, cy, R) -> list[Candidate]:
+    h, w = bgr_wb.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    inside = np.hypot(xx - cx, yy - cy) < 0.85 * R
+    out = []
+    copper, alu = _metal_mask(bgr_wb)
+    k = max(3, int(R * 0.02) | 1)
+    for m in (copper & inside, alu & inside):
+        m8 = cv2.morphologyEx(m.astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+        m8 = cv2.morphologyEx(m8, cv2.MORPH_CLOSE, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
+        n, lab, st, cen = cv2.connectedComponentsWithStats(m8)
+        for i in range(1, n):
+            area = st[i, cv2.CC_STAT_AREA]
+            rc = math.sqrt(area / math.pi)
+            bw, bh = st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]
+            if rc < 0.05 * R or rc > 0.45 * R or area < 0.5 * bw * bh:
+                continue
+            out.append(Candidate(float(cen[i][0]), float(cen[i][1]), rc, "ILETKEN", 1.0))
+    return out
+
+
+def _color_blob_candidates(bgr_wb: np.ndarray, cx, cy, R) -> list[Candidate]:
+    """Yalıtım renklerinin kümeleri: her küme bileşeninin delikleri doldurulmuş hali bir damar adayıdır."""
+    h, w = bgr_wb.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    inside = np.hypot(xx - cx, yy - cy) < 0.88 * R
+    lab = _lab(cv2.GaussianBlur(bgr_wb, (0, 0), max(1.0, R * 0.01)))
+    feat = np.dstack([lab[..., 0] * 0.6, lab[..., 1], lab[..., 2]])[inside].astype(np.float32)
+    if len(feat) < 200:
+        return []
+    rng = np.random.default_rng(0)
+    sample = feat[rng.choice(len(feat), min(6000, len(feat)), replace=False)]
+    out = []
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5)
+    for k in (4, 6):
+        cv2.setRNGSeed(k)
+        _, _, centers = cv2.kmeans(sample, k, None, crit, 2, cv2.KMEANS_PP_CENTERS)
+        d = ((feat[:, None, :] - centers[None, :, :]) ** 2).sum(axis=2)
+        lbl = np.full((h, w), -1, np.int32)
+        lbl[inside] = np.argmin(d, axis=1)
+        for j in range(k):
+            m = (lbl == j).astype(np.uint8) * 255
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            for c in cnts:
+                area = cv2.contourArea(c)          # dış kontur: delikler (iletken) dahil
+                if area < math.pi * (0.1 * R) ** 2 or area > math.pi * (0.6 * R) ** 2:
+                    continue
+                (ex, ey), er = cv2.minEnclosingCircle(c)
+                per = cv2.arcLength(c, True)
+                circ = 4 * math.pi * area / per ** 2 if per > 0 else 0
+                if circ < 0.6 or area < 0.55 * math.pi * er * er:
+                    continue
+                out.append(Candidate(float(ex), float(ey), float(math.sqrt(area / math.pi)), "RENK", circ))
+    return out
+
+
+def _packing_hypotheses(grad: np.ndarray, cx, cy, R) -> list[tuple[int, float, list[Candidate]]]:
+    """n = 2…5 birbirine değen eşit damar dizilimi; her n için en iyi (zarf yarıçapı, açı).
+
+    Skor: öngörülen damar çemberleri boyunca ortalama gradyan / iç bölge medyan gradyanı.
+    Damarların birbirine ve zarfa değdiği noktalardaki örnekler (kenar orada görünmez) dışlanır.
+    """
+    h, w = grad.shape
+    yy, xx = np.ogrid[:h, :w]
+    inner = grad[np.hypot(xx - cx, yy - cy) < 0.9 * R]
+    base = float(np.median(inner)) + 1e-3
+    phi = np.linspace(0, 2 * math.pi, 48, endpoint=False)
+    out = []
+    for n in (2, 3, 4, 5):
+        sn = math.sin(math.pi / n)
+        rhos = np.linspace(0.45 * R, 0.93 * R, 14)
+        thetas = np.linspace(0, 2 * math.pi / n, 36, endpoint=False)
+        RH, TH = np.meshgrid(rhos, thetas, indexing="ij")
+        rc = RH * sn / (1 + sn)
+        a = RH - rc
+        xs, ys, ws = [], [], []
+        for k in range(n):
+            g = TH + 2 * math.pi * k / n
+            ccx, ccy = cx + a * np.cos(g), cy + a * np.sin(g)
+            # örnek açısı damar merkezine göre; komşu temas yönleri ve dış temas yönü dışlanır
+            rel = (phi[None, None, :] - g[..., None]) % (2 * math.pi)
+            contact = np.minimum.reduce([np.abs(((rel - c0 + math.pi) % (2 * math.pi)) - math.pi)
+                                         for c0 in (0.0, math.pi / 2 + math.pi / n, 3 * math.pi / 2 - math.pi / n)])
+            ws.append((contact > 0.35).astype(np.float32))
+            xs.append(ccx[..., None] + rc[..., None] * np.cos(phi))
+            ys.append(ccy[..., None] + rc[..., None] * np.sin(phi))
+        X = np.concatenate(xs, axis=2).reshape(-1, n * len(phi)).astype(np.float32)
+        Y = np.concatenate(ys, axis=2).reshape(-1, n * len(phi)).astype(np.float32)
+        W = np.concatenate(ws, axis=2).reshape(-1, n * len(phi))
+        vals = cv2.remap(grad, X, Y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        # her damar için ayrı ortalama; en zayıf damar skoru belirler (bir damar boşta kalmasın)
+        per_core = (vals * W).reshape(-1, n, len(phi)).sum(axis=2) / np.maximum(
+            W.reshape(-1, n, len(phi)).sum(axis=2), 1)
+        score = per_core.min(axis=1) / base
+        j = int(np.argmax(score))
+        i_r, i_t = np.unravel_index(j, RH.shape)
+        rho, th = RH[i_r, i_t], TH[i_r, i_t]
+        rcj, aj = rho * sn / (1 + sn), rho - rho * sn / (1 + sn)
+        cands = [Candidate(cx + aj * math.cos(th + 2 * math.pi * k / n), cy + aj * math.sin(th + 2 * math.pi * k / n),
+                           rcj, f"DIZILIM{n}", float(score[j])) for k in range(n)]
+        out.append((n, float(score[j]), cands))
+    return out
+
+
+def _inside(q: RoundObject, o: RoundObject, tol: float = 1.05) -> bool:
+    d = math.hypot(q.center[0] - o.center[0], q.center[1] - o.center[1])
+    return d + q.radius <= tol * o.radius
+
+
+def _overlap(p: RoundObject, q: RoundObject, k: float = 0.8) -> bool:
+    return math.hypot(p.center[0] - q.center[0], p.center[1] - q.center[1]) < k * (p.radius + q.radius)
+
+
+def _drop_envelopes(measured: list[RoundObject]) -> list[RoundObject]:
+    keep = []
+    for o in measured:
+        inner = [q for q in measured if q is not o and 0.2 * o.radius < q.radius < 0.7 * o.radius
+                 and _inside(q, o) and math.hypot(q.center[0] - o.center[0], q.center[1] - o.center[1]) > 0.2 * o.radius]
+        disjoint: list[RoundObject] = []
+        for q in sorted(inner, key=lambda q: -q.outer.support):
+            if all(not _overlap(q, d) for d in disjoint):
+                disjoint.append(q)
+        if len(disjoint) < 2:
+            keep.append(o)
+    return keep
+
+
+def _metal_fraction(copper_alu, cx, cy, r) -> float:
+    h, w = copper_alu.shape
+    x0, x1 = max(0, int(cx - r)), min(w, int(cx + r) + 1)
+    y0, y1 = max(0, int(cy - r)), min(h, int(cy + r) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    yy, xx = np.ogrid[y0:y1, x0:x1]
+    m = np.hypot(xx - cx, yy - cy) < 0.8 * r
+    return float(copper_alu[y0:y1, x0:x1][m].mean()) if m.any() else 0.0
+
+
+def _find_cores(bgr_full: np.ndarray, det_objs, outer_obj, cx_f, cy_f, R_f):
+    notes: list[str] = []
+    H, W = bgr_full.shape[:2]
+    s = min(1.0, CORE_ANALYSIS_D / (2 * R_f))
+    x0, y0 = max(0, int(cx_f - 1.08 * R_f)), max(0, int(cy_f - 1.08 * R_f))
+    x1, y1 = min(W, int(cx_f + 1.08 * R_f) + 1), min(H, int(cy_f + 1.08 * R_f) + 1)
+    crop = bgr_full[y0:y1, x0:x1]
+    bgr = cv2.resize(crop, (max(8, int(crop.shape[1] * s)), max(8, int(crop.shape[0] * s))),
+                     interpolation=cv2.INTER_AREA) if s < 1 else crop.copy()
+    sx = bgr.shape[1] / crop.shape[1]
+    sy = bgr.shape[0] / crop.shape[0]
+    cx, cy, R = (cx_f - x0) * sx, (cy_f - y0) * sy, R_f * sx
+
+    def back(x, y):
+        return x / sx + x0, y / sy + y0
+
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    wb = _white_balance(bgr, cx, cy, R)
+    grad = np.maximum.reduce([gradient_magnitude(wb[..., i]) for i in range(3)])
+    copper, alu = _metal_mask(wb)
+    metal = (copper | alu).astype(np.float32)
+
+    packing = _packing_hypotheses(grad, cx, cy, R)
+    cands = _hough_candidates(gray, cx, cy, R) + _metal_candidates_v2(wb, cx, cy, R) \
+        + _color_blob_candidates(wb, cx, cy, R)
+    for _, _, pc in packing:
+        cands += pc
+    for o in det_objs:
+        if o is not outer_obj and o.outer.major / 2 < CORE_R_RANGE[1] * R_f:
+            cands.append(Candidate((o.outer.center[0] - x0) * sx, (o.outer.center[1] - y0) * sy,
+                                   o.outer.major / 2 * sx, "DEDEKTOR"))
+    measured: list[RoundObject] = []
+    for i, c in enumerate(cands):
+        o = measure_candidate(grad, c, i, search=(0.55, 1.35), min_peak=CORE_MIN_PEAK, noise_q=25.0)
+        if o is None:
+            continue
+        r = o.radius
+        if not (CORE_R_RANGE[0] * R <= r <= CORE_R_RANGE[1] * R):
+            continue
+        if math.hypot(o.center[0] - cx, o.center[1] - cy) + r > 1.02 * R or o.outer.support < MIN_CORE_SUPPORT:
+            continue
+        if o.outer.minor / o.outer.major < 0.8:
+            continue
+        measured.append(o)
+    measured = _drop_envelopes(measured)
+
+    def score(o):
+        return o.outer.support * (1.0 + (0.3 if o.inner is not None else 0.0))
+
+    chosen: list[RoundObject] = []
+    for o in sorted(measured, key=score, reverse=True):
+        if all(not _overlap(o, c) for c in chosen):
+            chosen.append(o)
+    chosen = [o for o in chosen if not any(c is not o and _inside(o, c) for c in chosen)]
+
+    # iletken çemberi → dışında eşmerkezli yalıtım kenarı ara
+    single = len(chosen) == 1 and math.hypot(chosen[0].center[0] - cx, chosen[0].center[1] - cy) < 0.1 * R
+    r_max = 0.92 * R if single else CORE_R_RANGE[1] * R
+    pairs = []   # (dış çember EdgeFit, iletken EdgeFit|None, yalıtım bulundu mu, metal mi)
+    for o in chosen:
+        is_metal = _metal_fraction(metal, o.center[0], o.center[1], o.radius) > 0.5
+        big = _expand(grad, o, 1.2, 2.1, limit_r=R, limit_c=(cx, cy), min_peak=CORE_MIN_PEAK)
+        thr = 0.4 if is_metal else MIN_CORE_SUPPORT
+        if big is not None and big.outer.support >= thr and big.radius <= r_max and abs(big.outer.major - 2 * R) > 0.08 * R:
+            pairs.append((big.outer, o.outer, True, False))
+        elif is_metal:
+            pairs.append((o.outer, o.outer, False, True))     # yalıtım görülmedi: sonra komşu mesafesi
+        else:
+            pairs.append((o.outer, o.inner, True, False))
+    # iletken sınırı eksikse aynı damar için ölçülmüş diğer adaylardan (eşmerkezli küçük çember) al
+    for i, (edge, cond, ins, mo) in enumerate(pairs):
+        if cond is not None and cond is not edge:
+            continue
+        (ex, ey), r = edge.center, edge.major / 2
+        best = None
+        for q in measured:
+            for e in (q.outer, q.inner):
+                if e is None or math.hypot(e.center[0] - ex, e.center[1] - ey) > 0.1 * r:
+                    continue
+                if 0.3 * r < e.major / 2 < 0.93 * r and e.support >= 0.45 and (best is None or e.support > best.support):
+                    best = e
+        if best is not None:
+            pairs[i] = (edge, best, ins, mo)
+    final = []
+    for p in sorted(pairs, key=lambda p: -p[0].support):
+        (bx, by), br = p[0].center, p[0].major / 2
+        if all(math.hypot(bx - f[0].center[0], by - f[0].center[1]) >= 0.8 * (br + f[0].major / 2) for f in final):
+            final.append(p)
+
+    # Dizilim hipotezi damar sayısını destekliyorsa ve bulunan damar sayısı daha azsa uyar
+    best_pack = max(packing, key=lambda t: t[1]) if packing else None
+    if best_pack is not None and best_pack[1] > 2.2 and len(final) < best_pack[0]:
+        notes.append(f"Dizilim analizi {best_pack[0]} damarlı yapıya işaret ediyor, {len(final)} damar "
+                     "ölçülebildi (odak/ışık sorunu olabilir)")
+
+    # yalıtımı görülmeyen iletkenler: damar yarıçapı ≈ en yakın komşu merkez uzaklığının yarısı
+    out: list[FoundCore] = []
+    centers = [f[0].center for f in final]
+    for k, (edge, cond, ins_found, metal_only) in enumerate(final):
+        (ex, ey), r = edge.center, edge.major / 2
+        estimated = False
+        u_d = _fit_u(edge)
+        if metal_only:
+            others = [math.hypot(ex - c[0], ey - c[1]) for j, c in enumerate(centers) if j != k]
+            if others and min(others) / 2 > 1.15 * r:
+                r = min(others) / 2
+                estimated = True
+                u_d = None
+        cond_r = cond.major / 2 if cond is not None else None
+        ring_in = (cond_r or 0) * 1.12
+        col = _color_name_hue(_ring_color(wb, ex, ey, r * (0.97 if not estimated else 0.9), ring_in))
+        fx, fy = back(ex, ey)
+        out.append(FoundCore(fx, fy, r / sx, None if u_d is None else u_d / sx,
+                             None if cond_r is None else cond_r / sx,
+                             None if cond is None else (_fit_u(cond) or 0.0) / sx or None,
+                             float(edge.support), estimated, col))
+    if any(c.estimated for c in out):
+        notes.append("Bazı damarlarda yalıtım sınırı görülmedi; damar çapı komşu damar uzaklığından TAHMİN edildi")
+    out.sort(key=lambda c: (math.atan2(c.cy - cy_f, c.cx - cx_f) + math.pi / 2) % (2 * math.pi))
+    return out, notes

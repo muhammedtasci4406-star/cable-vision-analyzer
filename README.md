@@ -3,6 +3,11 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.7 (28.11.2026):** kamera MJPG/30 FPS ister, canlı analiz ayrı iş parçacığında (önizleme
+yavaşlamaz), canlı ölçümde kılıf damar yerine birincil seçilir, çerçeveyi aşan kablo uyarısı, uç kesitte
+yeni çoklu damar bulucu (zarf çemberi reddi, iletken/renk/dizilim adayları, ton tabanlı renk adları).
+Ayrıntı: `docs/V07_FPS_DIS_CAP_DAMAR.md`.
+
 **Mevcut durum (v0.6): Faz 1 — kamera prototipi + canlı çap ön ölçümü (yuvarlak nesne/yüzük tespiti,
 2 sn'de bir yeniden tarama), AI nesne doğrulayıcı (hazır model + uygulama içinden eğitim),
 proje/numune/oturum çalışma alanı, SQLite kablo kataloğu (yalnızca kaynaklı veri), ayrı bildirim
@@ -65,6 +70,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
 * `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `docs/V07_FPS_DIS_CAP_DAMAR.md` — v0.7: FPS, canlı dış çap, çoklu damar (3x2,5) düzeltmeleri ve kamera önerileri
 * `docs/ANALIZ_MODULLERI.md` — sargı, uç kesit, OCR, PDF rapor, toplu analiz, görüntü kalitesi (v0.6; sentetik sonuçlar ve sınırlar)
 * `catalog/data/kaynakli/*.csv` — üretici föylerinden aktarılan kayıtlar (veritabanının tohumu)
 * `validation/sablonlar/` — numune / referans ölçüm / görüntü / sonuç şablonları; rapor: `python -m tools.evaluate_validation <klasör>`

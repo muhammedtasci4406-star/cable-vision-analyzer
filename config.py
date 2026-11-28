@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SOFTWARE_NAME = "Cable Vision Analyzer"
-SOFTWARE_VERSION = "0.6.0"
+SOFTWARE_VERSION = "0.7.0"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
@@ -32,6 +32,10 @@ def default_backends() -> tuple[str, ...]:
 class CameraConfig:
     preferred_width: int = 1920
     preferred_height: int = 1080
+    # USB kameralar 1080p'de sıkıştırmasız (YUY2) formatta çoğunlukla 5–15 FPS verir; MJPG ile 30 FPS.
+    # Boş metin → format isteği gönderilmez. Kamera kabul etmezse sessizce varsayılana döner.
+    preferred_fourcc: str = "MJPG"
+    preferred_fps: float = 30.0
     # Kamera taramasında denenecek en yüksek indeks (0..max_probe_index-1)
     max_probe_index: int = 5
     backends: tuple[str, ...] = field(default_factory=default_backends)
