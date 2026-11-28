@@ -298,6 +298,9 @@ class CameraController(QObject):
     _req_ai = pyqtSignal(bool)
     _req_verifier = pyqtSignal(object, float)
     _req_average = pyqtSignal(int)
+    _req_seed = pyqtSignal(object)
+    _req_learn_bg = pyqtSignal(int)
+    _req_clear_bg = pyqtSignal()
 
     # GUI'ye iletilen olaylar
     cameras_found = pyqtSignal(object)
@@ -313,6 +316,7 @@ class CameraController(QObject):
     analysis_ready = pyqtSignal(object)
     quality_ready = pyqtSignal(object)
     ai_status = pyqtSignal(bool, str)
+    background_status = pyqtSignal(bool, str)
 
     def __init__(
         self,
@@ -353,6 +357,10 @@ class CameraController(QObject):
         self._req_verifier.connect(an.set_verifier)
         self._req_average.connect(self._worker.set_frame_average)
         an.ai_status.connect(self._on_ai_status)
+        self._req_seed.connect(an.set_seed)
+        self._req_learn_bg.connect(an.learn_background)
+        self._req_clear_bg.connect(an.clear_background)
+        an.background_status.connect(self.background_status)
         an.error.connect(self.error)
         self.ai_available = False
         self.ai_message = "AI durumu bekleniyor…"
@@ -418,6 +426,17 @@ class CameraController(QObject):
 
     def set_frame_average(self, n: int) -> None:
         self._req_average.emit(int(n))
+
+    def set_seed(self, seed) -> None:
+        """Canlı analizde aranacak nokta (tam kare px) veya None."""
+        self._req_seed.emit(None if seed is None else (float(seed[0]), float(seed[1])))
+
+    def learn_background(self, n_frames: int = 8) -> None:
+        """Kablo yokken çağrılır: sonraki ``n_frames`` karenin ortalaması zemin olarak saklanır."""
+        self._req_learn_bg.emit(int(n_frames))
+
+    def clear_background(self) -> None:
+        self._req_clear_bg.emit()
 
     def shutdown(self, timeout_ms: int = 5000) -> bool:
         """Kamerayı kapatır, iş parçacığını durdurur. Başarılıysa True."""

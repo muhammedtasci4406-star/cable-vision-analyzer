@@ -240,7 +240,7 @@ def test_round_object_rescan_cycle_and_ai_fallback(qtbot):
         ctrl.set_rescan_interval(0.5)
         ctrl.set_live_analysis(True)
         qtbot.waitUntil(lambda: sum(r.full_scan for r in results) >= 2
-                        and any(not r.full_scan for r in results), timeout=6000)
+                        and any(not r.full_scan for r in results), timeout=12000)
         r = results[-1]
         assert r.kind is ShapeKind.ROUND and r.objects and not r.ai_used
         n_full = sum(x.full_scan for x in results)

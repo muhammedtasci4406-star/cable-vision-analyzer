@@ -50,14 +50,14 @@ def test_no_fourcc_request_when_disabled():
 
 
 def test_slow_analysis_does_not_slow_down_frame_reading(qtbot, monkeypatch):
-    import camera.analysis_worker as aw
+    from image_processing.robust_locator import LiveLocator
 
-    real = aw.analyze_frame
+    real = LiveLocator.analyze
 
-    def slow(*a, **k):
+    def slow(self, *a, **k):
         time.sleep(0.3)
-        return real(*a, **k)
-    monkeypatch.setattr(aw, "analyze_frame", slow)
+        return real(self, *a, **k)
+    monkeypatch.setattr(LiveLocator, "analyze", slow)
     factory = FakeCameraFactory({0: FakeDevice(width=640, height=480)})
     ctrl = CameraController(CFG, factory, grab_interval_ms=10)
     ctrl.start()
@@ -76,3 +76,41 @@ def test_slow_analysis_does_not_slow_down_frame_reading(qtbot, monkeypatch):
         assert 1 <= len(results) <= 6
     finally:
         assert ctrl.shutdown(3000)
+
+
+def test_controller_seed_and_background_learning(qtbot):
+    factory = FakeCameraFactory({0: FakeDevice(width=640, height=480)})
+    ctrl = CameraController(CFG, factory, grab_interval_ms=10)
+    ctrl.start()
+    try:
+        with qtbot.waitSignal(ctrl.opened, timeout=3000):
+            ctrl.open_camera(0, "FAKE", 0, 0)
+        with qtbot.waitSignal(ctrl.background_status, timeout=3000,
+                              check_params_cb=lambda ok, msg: ok) as b:
+            ctrl.learn_background(3)
+        assert "öğrenildi" in b.args[1]
+        results = []
+        ctrl.analysis_ready.connect(results.append)
+        ctrl.set_seed((320, 240))
+        ctrl.set_live_analysis(True)
+        qtbot.waitUntil(lambda: any(r.seed == (320.0, 240.0) for r in results), timeout=4000)
+        ctrl.set_seed(None)
+        qtbot.waitUntil(lambda: results[-1].seed is None, timeout=4000)
+        with qtbot.waitSignal(ctrl.background_status, timeout=3000):
+            ctrl.clear_background()
+    finally:
+        assert ctrl.shutdown(3000)
+
+
+def test_image_view_maps_click_to_image_coordinates(qtbot):
+    import numpy as np
+    from interface.camera_widget import ImageView
+
+    v = ImageView("x")
+    qtbot.addWidget(v)
+    v.resize(800, 600)
+    v.show_frame(np.zeros((1080, 1920, 3), np.uint8))   # 800×450 gösterilir, dikey 75 px boşluk
+    assert v.widget_to_image(400, 300) == (960.0, 540.0)
+    assert v.widget_to_image(400, 10) is None
+    x, y = v.widget_to_image(0, 75)
+    assert abs(x) < 1e-6 and abs(y) < 1e-6

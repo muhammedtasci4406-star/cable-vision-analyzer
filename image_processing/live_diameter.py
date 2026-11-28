@@ -138,6 +138,12 @@ class LiveDiameterResult:
     full_scan: bool = False
     next_scan_s: float | None = None
     ai_used: bool = False
+    # v0.8: sağlam bulucu
+    method: str | None = None                       # sonucu veren yöntem (KENAR, ESIK, ZEMIN, RENK)
+    votes: tuple[str, ...] = ()                     # bu sonuçla uyuşan yöntemler
+    candidates: tuple[tuple[str, str, float], ...] = ()   # (yöntem, görünüş, çap px) tüm adaylar
+    seed: tuple[float, float] | None = None         # kullanıcının tıkladığı nokta (tam kare)
+    track: dict[str, float] = field(default_factory=dict)   # kareler arası takip istatistikleri
 
     def as_dict(self) -> dict[str, Any]:
         def mv(v: MeasuredValue) -> dict[str, Any]:
@@ -162,6 +168,9 @@ class LiveDiameterResult:
             "inner_diameter_mm": mv(self.inner_diameter_mm) if self.inner_diameter_mm else None,
             "objects": [dict(o.as_dict(), bbox_xywh=_bbox(o, self.roi)) for o in self.objects],
             "ai_used": self.ai_used,
+            "method": self.method, "votes": list(self.votes),
+            "candidates": [list(c) for c in self.candidates],
+            "seed": list(self.seed) if self.seed else None, "track": dict(self.track),
         }
 
 
@@ -296,14 +305,25 @@ def _round_result(roi: Roi, objs, scale, t0, full_scan: bool, next_s) -> LiveDia
     )
 
 
-def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0) -> LiveDiameterResult:
+def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0, seg=None, profile: np.ndarray | None = None,
+                        seed: tuple[float, float] | None = None) -> LiveDiameterResult:
+    """``seg`` dışarıdan verilebilir (zemin farkı / renk maskesi). Gri düzeyde kontrast düşükse ve
+    ``profile`` (ör. zemin farkı veya renk uzaklığı görüntüsü) verilmişse kenarlar onun üzerinde aranır."""
     gray_f = gray.astype(np.float32)
 
-    seg = _segment(gray)
+    seg = _segment(gray, seed) if seg is None else seg
     if seg is None:
         return _failed(roi, MeasurementStatus.CABLE_NOT_FOUND, "Çerçevede kablo bulunamadı", t0)
     mask, fg_level, bg_level, touches = seg
     contrast = abs(fg_level - bg_level)
+    if contrast < MIN_CONTRAST and profile is not None:
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        inner = cv2.erode(mask, k, iterations=2)
+        outer = cv2.erode(cv2.bitwise_not(mask), k, iterations=2)
+        if inner.any() and outer.any():
+            gray_f = profile.astype(np.float32)
+            fg_level, bg_level = float(np.median(gray_f[inner > 0])), float(np.median(gray_f[outer > 0]))
+            contrast = abs(fg_level - bg_level)
     if contrast < MIN_CONTRAST:
         return _failed(roi, MeasurementStatus.QUALITY_FAILED,
                        f"Kablo ile arka plan arasındaki kontrast düşük ({contrast:.0f})", t0)
@@ -397,13 +417,23 @@ def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind) 
 # --------------------------------------------------------------------------
 
 
-def _segment(gray: np.ndarray):
+def _segment(gray: np.ndarray, seed: tuple[float, float] | None = None):
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     _, binary = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     # Arka plan: ROI kenar piksellerinin çoğunluğunun sınıfı
     border = np.concatenate([binary[0, :], binary[-1, :], binary[:, 0], binary[:, -1]])
     if np.mean(border > 0) > 0.5:
         binary = cv2.bitwise_not(binary)
+    if seed is not None:   # tıklanan nokta "arka plan" sınıfına düştüyse kutbu çevir
+        sx, sy = int(round(seed[0])), int(round(seed[1]))
+        if 0 <= sx < gray.shape[1] and 0 <= sy < gray.shape[0] and binary[sy, sx] == 0:
+            binary = cv2.bitwise_not(binary)
+    return finish_mask(gray, binary, seed)
+
+
+def finish_mask(gray: np.ndarray, binary: np.ndarray, seed: tuple[float, float] | None = None):
+    """İkili ön plan maskesinden ölçülecek tek bileşeni seçer (tohum noktası varsa onu içeren,
+    yoksa en büyük) ve (maske, ön plan düzeyi, arka plan düzeyi, kenar temasları) döndürür."""
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, k)
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, k)
@@ -411,6 +441,13 @@ def _segment(gray: np.ndarray):
     if n <= 1:
         return None
     idx = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    if seed is not None:
+        sx, sy = int(round(seed[0])), int(round(seed[1]))
+        if 0 <= sx < gray.shape[1] and 0 <= sy < gray.shape[0]:
+            win = labels[max(0, sy - 6):sy + 7, max(0, sx - 6):sx + 7]
+            lab = np.bincount(win[win > 0].ravel()) if (win > 0).any() else None
+            if lab is not None and lab.argmax() > 0:
+                idx = int(lab.argmax())
     if stats[idx, cv2.CC_STAT_AREA] < MIN_AREA_FRACTION * gray.size:
         return None
     mask = np.where(labels == idx, 255, 0).astype(np.uint8)

@@ -487,6 +487,20 @@ class MainWindow(QMainWindow):
         g.addWidget(self.objects_list, 6, 0, 1, 2)
         g.addWidget(self.detail_label, 7, 0, 1, 2)
         g.addWidget(self.record_button, 8, 0, 1, 2)
+        # v0.8: kabloyu bulmayı sağlamlaştırma
+        self.learn_bg_button = QPushButton("Zemini öğren (kablo yokken)")
+        self.learn_bg_button.setToolTip("Kabloyu görüntüden çıkarın ve basın: 8 karenin ortalaması zemin olarak "
+                                        "saklanır, sonra yalnızca zeminden farklı bölge aranır.")
+        self.clear_bg_button = QPushButton("Zemini sil")
+        self.clear_seed_button = QPushButton("Seçimi kaldır")
+        self.locator_label = QLabel("Görüntüde kabloya tıklayın (sağ tık: seçimi kaldır). Zemin: yok")
+        self.locator_label.setWordWrap(True)
+        g.addWidget(self.learn_bg_button, 9, 0)
+        g.addWidget(self.clear_bg_button, 9, 1)
+        g.addWidget(self.clear_seed_button, 10, 0)
+        g.addWidget(self.locator_label, 11, 0, 1, 2)
+        self.seed_point = None
+        self.background_text = "yok"
 
         # --- görüntü kalitesi ve kare ortalama
         self.quality_label = QLabel("Kamera açılınca odak ve ışık burada değerlendirilir.")
@@ -750,6 +764,11 @@ class MainWindow(QMainWindow):
         c.error.connect(self.on_error)
         c.disconnected.connect(self.on_disconnected)
         c.analysis_ready.connect(self.on_analysis)
+        c.background_status.connect(self.on_background_status)
+        self.live_view.image_clicked.connect(self.on_live_clicked)
+        self.learn_bg_button.clicked.connect(self.on_learn_background)
+        self.clear_bg_button.clicked.connect(self.on_clear_background)
+        self.clear_seed_button.clicked.connect(lambda: self.on_live_clicked(0.0, 0.0, 2))
         c.quality_ready.connect(self.on_quality)
         c.fps_updated.connect(lambda fps: self.fps_label.setText(f"Okuma hızı: {fps:.1f} FPS"))
         self.ai_check.toggled.connect(c.set_ai_enabled)
@@ -960,6 +979,15 @@ class MainWindow(QMainWindow):
             )
         if result.diameter_mm.value is None:
             lines.append(result.diameter_mm.notes[0] if result.diameter_mm.notes else "")
+        if getattr(result, "method", None):
+            from image_processing.robust_locator import METHOD_LABELS
+            lines.append("Bulan yöntem: " + METHOD_LABELS.get(result.method, result.method)
+                         + f"; uyuşan: {len(result.votes)}/{len(result.candidates)} ("
+                         + ", ".join(METHOD_LABELS.get(v, v) for v in result.votes) + ")")
+        tr = getattr(result, "track", None) or {}
+        if tr.get("n", 0) >= 2:
+            lines.append(f"Takip: son {int(tr['n'])} karede medyan {format_number(tr['median_px'], 1)} px, std "
+                         f"{format_number(tr['std_px'], 2)} px" + (" — KARARLI" if tr.get("stable") else ""))
         lines.extend(f"Uyarı: {w}" for w in result.warnings)
         lines.append(f"Analiz süresi: {format_number(result.processing_ms, 1)} ms"
                      + ((" (tam tarama)" if result.full_scan else " (takip)") if result.objects else ""))
@@ -987,6 +1015,38 @@ class MainWindow(QMainWindow):
         if [self.objects_list.item(i).text() for i in range(self.objects_list.count())] != texts:
             self.objects_list.clear()
             self.objects_list.addItems(texts)
+
+    # --- v0.8: tıklayarak seçme ve zemin öğrenme ---------------------------
+    def _update_locator_label(self) -> None:
+        seed = ("seçili nokta " + f"({self.seed_point[0]:.0f}, {self.seed_point[1]:.0f})"
+                if self.seed_point else "seçim yok — kabloya tıklayın")
+        self.locator_label.setText(f"Arama: {seed} (sağ tık: kaldır). Zemin: {self.background_text}")
+
+    def on_live_clicked(self, x: float, y: float, button: int) -> None:
+        if button == 2:
+            if self.seed_point is not None:
+                self.seed_point = None
+                self.controller.set_seed(None)
+                self.log_event("Kablo seçimi kaldırıldı; arama çerçeve merkezinde.")
+        else:
+            if not self.live_check.isChecked():
+                self.live_check.setChecked(True)
+            self.seed_point = (x, y)
+            self.controller.set_seed(self.seed_point)
+            self.log_event(f"Kablo seçildi: ({x:.0f}, {y:.0f}) px; çerçeve bu noktaya taşındı.")
+        self._update_locator_label()
+
+    def on_learn_background(self) -> None:
+        self.controller.learn_background(8)
+        self.log_event("Zemin öğreniliyor: kabloyu görüntüden çıkarın.")
+
+    def on_clear_background(self) -> None:
+        self.controller.clear_background()
+
+    def on_background_status(self, ok: bool, message: str) -> None:
+        self.background_text = "öğrenildi" if ok else ("öğreniliyor…" if "öğreniliyor" in message else "yok")
+        self._update_locator_label()
+        self.log_event(message)
 
     def on_rescan(self) -> None:
         self.controller.rescan_now()

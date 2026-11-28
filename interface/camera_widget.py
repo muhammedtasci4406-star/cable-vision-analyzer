@@ -9,7 +9,7 @@ ve analiz edilen kare her zaman tam çözünürlüklü orijinaldir.
 from __future__ import annotations
 
 import numpy as np
-from PyQt5.QtCore import QPointF, QRectF, QSize, Qt
+from PyQt5.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QLabel, QSizePolicy, QWidget
 
@@ -39,7 +39,13 @@ def bgr_to_qimage(frame: np.ndarray) -> QImage:
 
 
 class ImageView(QLabel):
-    """En-boy oranını koruyarak görüntü gösteren etiket."""
+    """En-boy oranını koruyarak görüntü gösteren etiket.
+
+    ``image_clicked(x, y, button)``: tıklanan nokta **orijinal görüntü** koordinatlarında
+    (button: 1 sol, 2 sağ). Görüntünün dışına tıklanırsa sinyal gönderilmez.
+    """
+
+    image_clicked = pyqtSignal(float, float, int)
 
     def __init__(
         self, placeholder: str, smooth: bool = True, parent: QWidget | None = None
@@ -72,6 +78,25 @@ class ImageView(QLabel):
         self.image_size = (image.width(), image.height())
         self.frames_shown += 1
         self._rescale()
+
+    def widget_to_image(self, wx: float, wy: float) -> tuple[float, float] | None:
+        """Etiket koordinatını orijinal görüntü koordinatına çevirir (KeepAspectRatio, ortalı)."""
+        if self.image_size is None:
+            return None
+        iw, ih = self.image_size
+        k = min(self.width() / iw, self.height() / ih)
+        sw, sh = iw * k, ih * k
+        ox, oy = (self.width() - sw) / 2, (self.height() - sh) / 2
+        x, y = (wx - ox) / k, (wy - oy) / k
+        if not (0 <= x < iw and 0 <= y < ih):
+            return None
+        return x, y
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        pt = self.widget_to_image(event.pos().x(), event.pos().y())
+        if pt is not None:
+            self.image_clicked.emit(pt[0], pt[1], 2 if event.button() == Qt.RightButton else 1)
+        super().mousePressEvent(event)
 
     def clear_image(self, text: str | None = None) -> None:
         self._pixmap = None
@@ -124,6 +149,9 @@ def diameter_text(result) -> str:
         text += "  |  mm: ölçek yok"
     elif mm.status.value != "OK":
         text += "  (TAHMİNİ)"
+    votes, cands = getattr(result, "votes", ()), getattr(result, "candidates", ())
+    if votes and len(cands) > 1:
+        text += f"  [{len(votes)}/{len(cands)} yöntem]"
     return text
 
 
@@ -181,6 +209,15 @@ def draw_overlay(image: QImage, roi_fraction: float, result) -> None:
         step = max(1, len(result.edge_points) // 60)
         for x, y in result.edge_points[::step]:
             p.drawEllipse(QPointF(x, y), rad, rad)
+
+    seed = getattr(result, "seed", None) if result is not None else None
+    if seed is not None:   # tıklanan nokta: artı işareti
+        sx, sy = seed
+        p.setPen(QPen(QColor(255, 0, 255), lw))
+        L = 10 * lw
+        p.drawLine(QPointF(sx - L, sy), QPointF(sx + L, sy))
+        p.drawLine(QPointF(sx, sy - L), QPointF(sx, sy + L))
+        p.drawEllipse(QPointF(sx, sy), L * 0.5, L * 0.5)
 
     font = QFont()
     font.setPixelSize(int(max(14, h / 28)))
