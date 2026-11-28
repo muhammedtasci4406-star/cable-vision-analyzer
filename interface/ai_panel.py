@@ -86,16 +86,61 @@ def _to_pixmap(bgr: np.ndarray, max_w: int = 640) -> QPixmap:
     return QPixmap.fromImage(q.copy())
 
 
+class _DragLabel(QLabel):
+    """Önizleme: fareyle sürükleyerek kutu çizilir (v0.9), sağ tık son elle çizilen kutuyu siler."""
+
+    box_drawn = pyqtSignal(float, float, float, float)     # görüntü koordinatında x, y, w, h
+    undo = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.scale = 1.0           # gösterilen piksel / görüntü pikseli
+        self._start = None
+        self._cur = None
+
+    def _to_image(self, pos):
+        pm = self.pixmap()
+        if pm is None or pm.isNull():
+            return None
+        ox = (self.width() - pm.width()) / 2.0
+        oy = (self.height() - pm.height()) / 2.0
+        x = min(max(pos.x() - ox, 0.0), pm.width() - 1.0)
+        y = min(max(pos.y() - oy, 0.0), pm.height() - 1.0)
+        return x / self.scale, y / self.scale
+
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.RightButton:
+            self.undo.emit()
+            return
+        self._start = self._to_image(ev.pos())
+
+    def mouseReleaseEvent(self, ev):
+        if self._start is None or ev.button() != Qt.LeftButton:
+            return
+        end = self._to_image(ev.pos())
+        (x0, y0), self._start = self._start, None
+        if end is None:
+            return
+        x, y = min(x0, end[0]), min(y0, end[1])
+        w, h = abs(end[0] - x0), abs(end[1] - y0)
+        if w >= 6 and h >= 6:
+            self.box_drawn.emit(x, y, w, h)
+
+
 class LabelDialog(QDialog):
-    """Yakalanan karedeki adayları onaylama/reddetme."""
+    """Yakalanan karedeki adayları onaylama/reddetme; listede olmayan nesne için elle kutu çizme."""
 
     def __init__(self, frame: np.ndarray, proposals: list[dict], sample_text: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Kareyi etiketle — AI veri seti")
         self.frame = frame
         self.proposals = proposals
-        self.preview = QLabel()
+        self.manual: list[list[float]] = []
+        self.preview = _DragLabel()
         self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setCursor(Qt.CrossCursor)
+        self.preview.box_drawn.connect(self.add_manual_box)
+        self.preview.undo.connect(self.undo_manual_box)
         self.list = QListWidget()
         for i, p in enumerate(proposals):
             s = "AI —" if p["ai_score"] is None else f"AI %{p['ai_score'] * 100:.0f}"
@@ -107,7 +152,8 @@ class LabelDialog(QDialog):
         self.list.itemChanged.connect(lambda _: self._draw())
         info = QLabel(f"Numune: <b>{sample_text}</b><br>İşaretli olanlar <b>gerçek yuvarlak nesne</b> "
                       "(kablo kesiti, halka, pim) olarak, işaretsizler <b>yanıltıcı</b> (yazı, gölge, parlama) "
-                      "olarak kaydedilir. Görüntüde olup listede olmayan nesneler eğitimde kullanılamaz.")
+                      "olarak kaydedilir. Listede olmayan bir kablo için <b>görüntü üzerinde fareyle sürükleyip kutu "
+                      "çizin</b> (sarı); sağ tık son çizilen kutuyu siler.")
         info.setWordWrap(True)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -123,6 +169,15 @@ class LabelDialog(QDialog):
     def checked(self) -> list[bool]:
         return [self.list.item(i).checkState() == Qt.Checked for i in range(self.list.count())]
 
+    def add_manual_box(self, x: float, y: float, w: float, h: float) -> None:
+        self.manual.append([float(x), float(y), float(w), float(h)])
+        self._draw()
+
+    def undo_manual_box(self) -> None:
+        if self.manual:
+            self.manual.pop()
+            self._draw()
+
     def _draw(self) -> None:
         img = self.frame.copy() if self.frame.ndim == 3 else cv2.cvtColor(self.frame, cv2.COLOR_GRAY2BGR)
         t = max(1, img.shape[1] // 400)
@@ -131,6 +186,9 @@ class LabelDialog(QDialog):
             cx, cy = map(int, p["center"])
             cv2.circle(img, (cx, cy), int(p["diameter_px"] / 2), c, t * 2, cv2.LINE_AA)
             cv2.putText(img, str(i + 1), (cx - 8 * t, cy + 6 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.7 * t, c, 2 * t)
+        for x, y, w, h in self.manual:
+            cv2.rectangle(img, (int(x), int(y)), (int(x + w), int(y + h)), (0, 215, 255), t * 2, cv2.LINE_AA)
+        self.preview.scale = min(1.0, 640 / img.shape[1])
         self.preview.setPixmap(_to_pixmap(img))
 
 
@@ -154,8 +212,34 @@ class _TrainWorker(QObject):
             self.finished.emit(None, f"{type(exc).__name__}: {exc}")
 
 
+MIN_DETECTOR_FRAMES = 5
+
+
+class _DetTrainWorker(QObject):
+    progress = pyqtSignal(str)
+    finished = pyqtSignal(object, str)
+
+    def __init__(self, out_path: Path, dataset_dir: Path, steps: int):
+        super().__init__()
+        self.out_path, self.dataset_dir, self.steps = out_path, dataset_dir, steps
+        self.stop = False
+
+    def run(self) -> None:
+        from ai.learned_detector import BUILTIN_MODEL_PATH
+        from ai.round_detector_net import train
+
+        try:
+            meta = train(self.out_path, self.dataset_dir, steps=self.steps, lr=1e-3, workers=0,
+                         init_from=BUILTIN_MODEL_PATH.with_suffix(".pt"), progress=self.progress.emit,
+                         eval_scenes=60, should_stop=lambda: self.stop)
+            self.finished.emit(meta, "")
+        except Exception as exc:  # eğitim hatası arayüzü düşürmemeli
+            self.finished.emit(None, f"{type(exc).__name__}: {exc}")
+
+
 class AIPanel(QWidget):
     verifier_changed = pyqtSignal(object, float)     # VerifierModel | None, eşik
+    detector_changed = pyqtSignal()                  # yeni dedektör modeli diskte: yeniden yükle
     log = pyqtSignal(str)
 
     def __init__(self, user_model_path: Path, dataset_dir: Path, parent=None):
@@ -217,15 +301,33 @@ class AIPanel(QWidget):
         tv.addWidget(steps)
 
         # --- isteğe bağlı YOLO
-        self.yolo_check = QCheckBox("İsteğe bağlı YOLO/ONNX aday önerici (models/round_detector.onnx)")
+        self.yolo_check = QCheckBox("Öğrenilmiş aday önerici (YOLO biçimli ONNX dedektör)")
         self.yolo_check.setEnabled(False)
         self.yolo_label = QLabel()
         self.yolo_label.setWordWrap(True)
         self.yolo_label.setProperty("role", "muted")
+        self.det_train_button = QPushButton("Dedektörü kendi karelerimle eğit")
+        self.det_train_button.setToolTip("Veri setindeki etiketli kareler + sentetik sahnelerle yerleşik dedektörü "
+                                         "ince ayarlar (torch gerekir: pip install -r requirements-ml.txt). "
+                                         "Kamera çalışmaya devam eder.")
+        self.det_revert_button = QPushButton("Yerleşik dedektöre dön")
+        self.det_log = QPlainTextEdit()
+        self.det_log.setReadOnly(True)
+        self.det_log.setMaximumHeight(90)
+        self.det_log.setMaximumBlockCount(200)
         yb = QGroupBox("Gelişmiş: öğrenilmiş dedektör")
         yv = QVBoxLayout(yb)
         yv.addWidget(self.yolo_check)
         yv.addWidget(self.yolo_label)
+        dh = QHBoxLayout()
+        dh.addWidget(self.det_train_button)
+        dh.addWidget(self.det_revert_button)
+        yv.addLayout(dh)
+        yv.addWidget(self.det_log)
+        self._det_thread: QThread | None = None
+        self._det_worker = None
+        self.det_train_button.clicked.connect(lambda: self.start_detector_training())
+        self.det_revert_button.clicked.connect(self.on_detector_revert)
 
         v = QVBoxLayout(self)
         v.addWidget(vb)
@@ -297,7 +399,8 @@ class AIPanel(QWidget):
         self.label_button.setEnabled(ok)
 
     def label_frame(self, frame: np.ndarray, accept: list[bool] | None = None, sample_code: str | None = None,
-                    session: str | None = None, sample_text: str = "", interactive: bool = True):
+                    session: str | None = None, sample_text: str = "", interactive: bool = True,
+                    manual_boxes: list | None = None):
         """Kareyi etiketleyip veri setine yazar. ``interactive=False`` testler/otomasyon içindir."""
         from ai.training import propose_labels, save_labeled_sample
 
@@ -308,8 +411,9 @@ class AIPanel(QWidget):
             if dlg.exec_() != QDialog.Accepted:
                 return None
             accept = dlg.checked()
+            manual_boxes = list(dlg.manual)
         accept = accept if accept is not None else [p["accept"] for p in props]
-        acc = [p["bbox_xywh"] for p, a in zip(props, accept) if a]
+        acc = [p["bbox_xywh"] for p, a in zip(props, accept) if a] + [list(b) for b in (manual_boxes or [])]
         rej = [p["bbox_xywh"] for p, a in zip(props, accept) if not a]
         stem = (f"{sample_code}_" if sample_code else "") + _dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
         stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in stem)
@@ -360,7 +464,78 @@ class AIPanel(QWidget):
         self.log.emit("AI modeli eğitildi: " + str(self.user_model_path))
         self.reload_model()
 
+    # -------------------------------------------------- dedektör eğitimi
+    def detector_model_path(self) -> Path:
+        from ai.learned_detector import DEFAULT_MODEL_PATH
+
+        return DEFAULT_MODEL_PATH
+
+    def start_detector_training(self, steps: int = 600) -> bool:
+        if self._det_thread is not None:
+            return False
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            msg = ("Dedektör eğitimi için PyTorch gerekir. Komut isteminde proje klasöründe çalıştırın:\n"
+                   "pip install -r requirements-ml.txt\nUygulama ve hazır dedektör torch olmadan çalışır.")
+            self.det_log.appendPlainText(msg)
+            QMessageBox.information(self, "PyTorch kurulu değil", msg)
+            return False
+        from ai.round_detector_net import load_user_dataset
+
+        n = len(load_user_dataset(self.dataset_dir))
+        if n < MIN_DETECTOR_FRAMES:
+            msg = (f"Etiketli gerçek kare sayısı {n}; en az {MIN_DETECTOR_FRAMES} gerekir.\n"
+                   "Kamerada kabloyu gösterin, 'Görüntü Yakala' ile yakalayın ve 'Yakalanan kareyi etiketle…' ile "
+                   "kablonun kutusunu işaretleyin. Farklı kablo, ışık ve konumlardan 20–30 kare idealdir.")
+            self.det_log.appendPlainText(msg)
+            QMessageBox.information(self, "Etiketli kare yetersiz", msg)
+            return False
+        self.det_train_button.setEnabled(False)
+        self.det_log.clear()
+        self.det_log.appendPlainText(f"Dedektör eğitimi başladı ({steps} adım, arka planda)…")
+        self._det_thread = QThread(self)
+        self._det_worker = _DetTrainWorker(self.detector_model_path(), self.dataset_dir, steps)
+        self._det_worker.moveToThread(self._det_thread)
+        self._det_thread.started.connect(self._det_worker.run)
+        self._det_worker.progress.connect(self.det_log.appendPlainText)
+        self._det_worker.finished.connect(self._on_detector_trained)
+        self._det_thread.start()
+        return True
+
+    def _on_detector_trained(self, meta, error: str) -> None:
+        self._det_thread.quit()
+        self._det_thread.wait(5000)
+        self._det_thread = None
+        self._det_worker = None
+        self.det_train_button.setEnabled(True)
+        if error:
+            self.det_log.appendPlainText("Hata: " + error)
+            self.log.emit("Dedektör eğitimi başarısız: " + error)
+            return
+        self.det_log.appendPlainText("Bitti. Yeni dedektör etkin.")
+        self.log.emit("Dedektör eğitildi: " + str(self.detector_model_path()))
+        self.detector_changed.emit()
+
+    def on_detector_revert(self) -> None:
+        p = self.detector_model_path()
+        if not p.exists():
+            self.det_log.appendPlainText("Kullanıcı dedektörü yok; yerleşik (sentetik) dedektör zaten etkin.")
+            return
+        stamp = f"{_dt.datetime.now():%Y%m%d_%H%M%S}"
+        for suf in (".onnx", ".json", ".pt"):
+            q = p.with_suffix(suf)
+            if q.exists():
+                q.rename(q.with_name(f"{p.stem}_yedek_{stamp}{suf}"))
+        self.log.emit(f"Kullanıcı dedektörü kaldırıldı (yedek: {p.stem}_yedek_{stamp}); yerleşik dedektör etkin.")
+        self.detector_changed.emit()
+
     def shutdown(self) -> None:
+        if self._det_worker is not None:
+            self._det_worker.stop = True
+        if self._det_thread is not None:
+            self._det_thread.quit()
+            self._det_thread.wait(10000)
         if self._thread is not None:
             self._thread.quit()
             self._thread.wait(2000)

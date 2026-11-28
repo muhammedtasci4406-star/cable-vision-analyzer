@@ -1,0 +1,21 @@
+{
+ "format_version": 1,
+ "input_size": 320,
+ "trained_at": "2026-11-28T13:28:34.728811",
+ "steps": 3000,
+ "batch": 24,
+ "real_images": 0,
+ "real_fraction": 0.0,
+ "training_data": "yalnızca sentetik",
+ "train_seconds": 2938.9,
+ "report": {
+  "synthetic": {
+   "scenes": 150,
+   "tp": 185,
+   "fp": 30,
+   "fn": 0,
+   "precision": 0.8604651162790697,
+   "recall": 1.0
+  }
+ }
+}

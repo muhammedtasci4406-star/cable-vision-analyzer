@@ -1,4 +1,11 @@
-# Yalnızca makine öğrenmesi için (isteğe bağlı). Uygulama bu paketler olmadan çalışır:
-# eğitilmiş model models/round_detector.onnx olarak OpenCV dnn ile çalıştırılır.
-ultralytics>=8.3      # tools/train_round_detector.py (torch'u da kurar)
+# Yalnızca makine öğrenmesi EĞİTİMİ için (isteğe bağlı). Uygulama ve pakette gelen hazır dedektör
+# (ai/builtin/round_detector_synthetic.onnx) bu paketler olmadan, OpenCV dnn ile çalışır.
+#
+# v0.9: "Dedektörü kendi karelerimle eğit" düğmesi ve tools/train_round_detector_lite.py için:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu   (daha küçük, yalnızca CPU)
+#   pip install -r requirements-ml.txt
+torch>=2.4
+onnx>=1.16
+#
+# Büyük YOLOv8 eğitimi (tools/train_round_detector.py) isterseniz ayrıca: pip install ultralytics>=8.3
 # scikit-learn        # Faz 7: SVM / Random Forest sargı sınıflandırma

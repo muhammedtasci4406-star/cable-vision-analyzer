@@ -304,6 +304,7 @@ class MainWindow(QMainWindow):
         self.analysis_panel.log.connect(self.log_event)
         self.analysis_panel.capture_requested.connect(self._capture_for_analysis)
         self.ai_panel.log.connect(self.log_event)
+        self.ai_panel.detector_changed.connect(self.controller.reload_detector)
 
         # --- buton bağlantıları
         self.scan_button.clicked.connect(self.on_scan)
@@ -399,6 +400,9 @@ class MainWindow(QMainWindow):
         m_ai.addAction(self.act_label)
         m_ai.addAction("Modeli eğit ve değerlendir", self.ai_panel.start_training)
         m_ai.addAction("Yerleşik modele dön", self.ai_panel.on_revert)
+        m_ai.addSeparator()
+        m_ai.addAction("Dedektörü kendi karelerimle eğit", lambda: self.ai_panel.start_detector_training())
+        m_ai.addAction("Yerleşik dedektöre dön", self.ai_panel.on_detector_revert)
         m_view = mb.addMenu("&Görünüm")
         grp = QActionGroup(self)
         self.theme_actions = {}

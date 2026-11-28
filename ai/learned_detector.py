@@ -30,7 +30,8 @@ from image_processing.round_detector import Candidate
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL_PATH = PROJECT_ROOT / "models" / "round_detector.onnx"
+DEFAULT_MODEL_PATH = PROJECT_ROOT / "models" / "round_detector.onnx"          # kullanıcının eğittiği
+BUILTIN_MODEL_PATH = PROJECT_ROOT / "ai" / "builtin" / "round_detector_synthetic.onnx"   # pakette, yalnızca sentetik
 
 
 @dataclass(frozen=True)
@@ -75,10 +76,24 @@ def decode_yolo_output(
 
 
 class LearnedRoundDetector:
-    def __init__(self, model_path: str | Path | None = None, input_size: int = 640,
+    def __init__(self, model_path: str | Path | None = None, input_size: int | None = None,
                  conf_threshold: float = 0.35) -> None:
-        self.model_path = Path(model_path) if model_path else DEFAULT_MODEL_PATH
-        self.input_size = input_size
+        """``model_path`` verilmezse: models/round_detector.onnx (kullanıcı modeli) varsa o, yoksa pakette gelen
+        sentetik model. Giriş boyutu yanındaki .json'dan okunur (yoksa 640, YOLOv8 varsayılanı)."""
+        if model_path:
+            self.model_path = Path(model_path)
+        else:
+            self.model_path = DEFAULT_MODEL_PATH if DEFAULT_MODEL_PATH.exists() else BUILTIN_MODEL_PATH
+        self.meta: dict = {}
+        meta_path = self.model_path.with_suffix(".json")
+        if meta_path.exists():
+            try:
+                import json
+
+                self.meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self.meta = {}
+        self.input_size = int(input_size or self.meta.get("input_size", 640))
         self.conf_threshold = conf_threshold
         self._net = None
         self.status = MeasurementStatus.MODEL_UNAVAILABLE
@@ -100,8 +115,12 @@ class LearnedRoundDetector:
             log.error("ONNX modeli yüklenemedi: %s", exc)
             return False
         self.status = MeasurementStatus.LOW_CONFIDENCE
-        self.message_tr = (f"Model yüklendi: {self.model_path.name}. Öneriler klasik ölçümle doğrulanır; "
-                           "model doğrulanmadıkça güven düşük kabul edilir.")
+        src = self.meta.get("training_data")
+        src_txt = f" (eğitim verisi: {src})" if src else ""
+        synthetic = self.model_path == BUILTIN_MODEL_PATH or src == "yalnızca sentetik"
+        self.message_tr = (f"Model yüklendi: {self.model_path.name}{src_txt}. Yalnızca aday önerir; çap klasik "
+                           "ölçümle bulunur." + (" Gerçek görüntüyle eğitilmedi: kendi karelerinizi etiketleyip "
+                                                  "dedektörü yeniden eğitin." if synthetic else ""))
         return True
 
     def detect(self, gray_or_bgr: np.ndarray) -> list[Detection]:

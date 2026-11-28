@@ -301,6 +301,7 @@ class CameraController(QObject):
     _req_seed = pyqtSignal(object)
     _req_learn_bg = pyqtSignal(int)
     _req_clear_bg = pyqtSignal()
+    _req_reload_detector = pyqtSignal()
 
     # GUI'ye iletilen olaylar
     cameras_found = pyqtSignal(object)
@@ -360,6 +361,7 @@ class CameraController(QObject):
         self._req_seed.connect(an.set_seed)
         self._req_learn_bg.connect(an.learn_background)
         self._req_clear_bg.connect(an.clear_background)
+        self._req_reload_detector.connect(an.reload_detector)
         an.background_status.connect(self.background_status)
         an.error.connect(self.error)
         self.ai_available = False
@@ -437,6 +439,10 @@ class CameraController(QObject):
 
     def clear_background(self) -> None:
         self._req_clear_bg.emit()
+
+    def reload_detector(self) -> None:
+        """Öğrenilmiş aday önericiyi diskteki modelden yeniden yükler (eğitimden sonra)."""
+        self._req_reload_detector.emit()
 
     def shutdown(self, timeout_ms: int = 5000) -> bool:
         """Kamerayı kapatır, iş parçacığını durdurur. Başarılıysa True."""

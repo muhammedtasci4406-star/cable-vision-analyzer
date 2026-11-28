@@ -223,9 +223,13 @@ def test_capture_includes_live_analysis_and_scale(qtbot, setup):
     assert meta["scale"]["method"] == "QUICK_SINGLE_POINT"
 
 
-def test_round_object_rescan_cycle_and_ai_fallback(qtbot):
+def test_round_object_rescan_cycle_and_ai_fallback(qtbot, monkeypatch, tmp_path):
     """Yuvarlak nesne: belirli aralıkla tam tarama, arada takip; model yoksa klasik yöntem."""
+    import ai.learned_detector as ld
     from image_processing.live_diameter import ShapeKind
+
+    monkeypatch.setattr(ld, "DEFAULT_MODEL_PATH", tmp_path / "yok.onnx")
+    monkeypatch.setattr(ld, "BUILTIN_MODEL_PATH", tmp_path / "yok2.onnx")
 
     factory = FakeCameraFactory({0: FakeDevice(width=640, height=480, pattern="round")})
     ctrl = CameraController(CFG, factory, grab_interval_ms=5)

@@ -148,6 +148,14 @@ class AnalysisWorker(QObject):
     def set_rescan_interval(self, seconds: float) -> None:
         self._tracker.rescan_interval_s = max(0.2, float(seconds))
 
+    @pyqtSlot()
+    def reload_detector(self) -> None:
+        """Yeni eğitilen modeli (models/round_detector.onnx) yükler; AI açıksa hemen kullanılır."""
+        was = self._ai_enabled
+        self._ai = None
+        self.initialize()
+        self.set_ai_enabled(was)
+
     @pyqtSlot(bool)
     def set_ai_enabled(self, enabled: bool) -> None:
         self._ai_enabled = bool(enabled) and self._ai is not None and self._ai.available

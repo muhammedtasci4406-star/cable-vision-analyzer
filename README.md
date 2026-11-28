@@ -3,6 +3,10 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.9 (28.11.2026):** "Öğrenilmiş aday önerici (YOLO biçimli ONNX dedektör)" artık **hazır modelle
+gelir** ve kutucuk açılabilir. Model yalnızca sentetik görüntülerle eğitildi; kendi etiketlediğiniz
+karelerle uygulama içinden yeniden eğitilebilir. Ayrıntı: `docs/V09_OGRENILMIS_DEDEKTOR.md`.
+
 **v0.8 (28.11.2026):** kabloyu bulma sağlamlaştırıldı: görüntüde kabloya **tıklayarak seçme**,
 **zemin öğrenme** (kablo yokken), **çoklu yöntem oylaması** (kenar, eşik, zemin farkı, renk) ve kareler
 arası takip. Ayrıntı: `docs/V08_KABLO_BULMA.md`.
@@ -32,6 +36,9 @@ pip install -r requirements-dev.txt
 :: isteğe bağlı OCR (kılıf baskısı okuma):
 pip install -r requirements-ocr.txt
 pip install --no-deps rapidocr-onnxruntime==1.2.3
+:: isteğe bağlı: dedektörü kendi karelerinizle eğitmek için (hazır dedektör bunsuz çalışır)
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-ml.txt
 ```
 
 ## Çalıştırma
@@ -74,6 +81,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
 * `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `docs/V09_OGRENILMIS_DEDEKTOR.md` — v0.9: hazır ONNX dedektör (sentetik), başarımı, kendi karelerinizle eğitim
 * `docs/V08_KABLO_BULMA.md` — v0.8: tıklayarak seçme, zemin öğrenme, yöntem oylaması, takip; kullanım adımları
 * `docs/V07_FPS_DIS_CAP_DAMAR.md` — v0.7: FPS, canlı dış çap, çoklu damar (3x2,5) düzeltmeleri ve kamera önerileri
 * `docs/ANALIZ_MODULLERI.md` — sargı, uç kesit, OCR, PDF rapor, toplu analiz, görüntü kalitesi (v0.6; sentetik sonuçlar ve sınırlar)
