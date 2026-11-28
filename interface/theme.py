@@ -92,3 +92,22 @@ def save_theme(path: str | Path, theme: str) -> None:
     data["theme"] = theme
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_ui_value(path: str | Path, key: str, default):
+    """Arayüz ayar dosyasından (tema ile aynı JSON) tek değer okur."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8")).get(key, default)
+    except (OSError, ValueError, AttributeError):
+        return default
+
+
+def save_ui_value(path: str | Path, key: str, value) -> None:
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

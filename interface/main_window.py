@@ -40,6 +40,7 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QStyle,
     QTableWidget,
     QTableWidgetItem,
@@ -64,7 +65,7 @@ from interface.catalog_panel import CatalogPanel
 from interface.history_panel import HistoryPanel
 from interface.notification_panel import DesktopNotifier, NotificationPanel
 from interface.project_panel import ProjectPanel
-from interface.theme import THEME_LABELS, THEMES, apply_theme, load_theme, save_theme
+from interface.theme import THEME_LABELS, THEMES, apply_theme, load_theme, load_ui_value, save_theme, save_ui_value
 from notifications.center import NotificationCenter
 from notifications.rules import notifications_for
 from measurement.catalog_check import CatalogCheckResult, check_against_catalog
@@ -119,6 +120,7 @@ class MainWindow(QMainWindow):
         self.last_measurement_id: int | None = None
         self._pending_record = False
         self._pending_analysis: str | None = None
+        self.last_quality = None
         self.state = UiState.IDLE
         self._cameras: list[CameraInfo] = []
         self.last_result: LiveDiameterResult | None = None
@@ -287,8 +289,10 @@ class MainWindow(QMainWindow):
         self.ai_status_label = QLabel("AI: —")
         self.fps_label = QLabel("FPS: —")
         self.size_label = QLabel("Kare: —")
+        self.quality_status = QLabel("Kalite: —")
         self.statusBar().addWidget(self.state_label, 1)
-        for w in (self.sample_status, self.scale_status, self.ai_status_label, self.size_label, self.fps_label):
+        for w in (self.sample_status, self.scale_status, self.ai_status_label, self.quality_status, self.size_label,
+                  self.fps_label):
             self.statusBar().addPermanentWidget(w)
 
         self._update_folder_label()
@@ -484,6 +488,28 @@ class MainWindow(QMainWindow):
         g.addWidget(self.detail_label, 7, 0, 1, 2)
         g.addWidget(self.record_button, 8, 0, 1, 2)
 
+        # --- görüntü kalitesi ve kare ortalama
+        self.quality_label = QLabel("Kamera açılınca odak ve ışık burada değerlendirilir.")
+        self.quality_label.setWordWrap(True)
+        self.avg_spin = QSpinBox()
+        self.avg_spin.setRange(1, 16)
+        try:
+            self.avg_spin.setValue(int(load_ui_value(self.ui_settings_path, "capture_average", 1)))
+        except (TypeError, ValueError):
+            self.avg_spin.setValue(1)
+        self.avg_spin.setSuffix(" kare")
+        self.avg_spin.setToolTip("Yakalamada son N kare ortalanır (sabit sahnede gürültü ≈ √N azalır). "
+                                 "Hareket eden kareler ortalamaya alınmaz.")
+        q_note = QLabel("Kenar genişliği bir göstergedir (odak/hareket), ölçüm belirsizliğine katılmaz.")
+        q_note.setWordWrap(True)
+        q_note.setProperty("role", "muted")
+        quality_box = QGroupBox("Görüntü Kalitesi")
+        qg = QGridLayout(quality_box)
+        qg.addWidget(self.quality_label, 0, 0, 1, 2)
+        qg.addWidget(QLabel("Yakalamada ortalama:"), 1, 0)
+        qg.addWidget(self.avg_spin, 1, 1)
+        qg.addWidget(q_note, 2, 0, 1, 2)
+
         # --- hızlı ölçek
         self.ref_spin = QDoubleSpinBox()
         self.ref_spin.setRange(0.10, 200.0)
@@ -537,6 +563,7 @@ class MainWindow(QMainWindow):
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
+        v.addWidget(quality_box)
         v.addWidget(scale_box)
         v.addWidget(cat_box)
         v.addStretch(1)
@@ -548,6 +575,8 @@ class MainWindow(QMainWindow):
         self.expected_combo.currentIndexChanged.connect(lambda _: self._update_catalog_check())
         self.tol_spin.valueChanged.connect(lambda _: self._update_catalog_check())
         self.rescan_spin.valueChanged.connect(self.controller.set_rescan_interval)
+        self.avg_spin.valueChanged.connect(self.on_average_changed)
+        self.controller.set_frame_average(self.avg_spin.value())
         self.rescan_button.clicked.connect(self.on_rescan)
         self.record_button.clicked.connect(self.on_record_measurement)
         self.scale_button.setEnabled(False)
@@ -594,6 +623,11 @@ class MainWindow(QMainWindow):
             return None
         live = dict((self.captured_metadata or {}).get("live_analysis") or (
             self.last_result.as_dict() if self.last_result is not None else {}))
+        meta = self.captured_metadata or {}
+        if meta.get("quality"):
+            live["capture_quality"] = meta["quality"]
+        if meta.get("frame_average"):
+            live["frame_average"] = meta["frame_average"]
         if self.analysis_panel.results:
             live["analyses"] = {k: dict(v) for k, v in self.analysis_panel.results.items()}
         sample = self.workspace.sample(self.project_panel.active_sample) or {}
@@ -645,6 +679,23 @@ class MainWindow(QMainWindow):
         self.capture_view.show_frame(img)
         self.capture_info.setText(f"Kayıtlı ölçüm görüntüsü: {path}")
         self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
+
+    QUALITY_COLORS = {"İYİ": "#2e7d32", "UYARI": "#b26a00", "KÖTÜ": "#c62828"}
+
+    def on_quality(self, q) -> None:
+        self.last_quality = q
+        text = f"Kalite: {q.level}" + (f" · kenar {q.edge_width_px:.1f} px" if q.edge_width_px is not None else "")
+        if self.quality_status.text() != text:
+            self.quality_status.setText(text)
+            self.quality_status.setStyleSheet(f"color: {self.QUALITY_COLORS.get(q.level, '')}; font-weight: bold;")
+            self.quality_status.setToolTip("\n".join(q.warnings) or "Odak ve ışık uygun görünüyor")
+        detail = q.summary_tr() + "".join(f"\n• {w}" for w in q.warnings)
+        if self.quality_label.text() != detail:
+            self.quality_label.setText(detail)
+
+    def on_average_changed(self, n: int) -> None:
+        self.controller.set_frame_average(n)
+        save_ui_value(self.ui_settings_path, "capture_average", int(n))
 
     def open_batch(self):
         """Toplu analiz penceresi (modsuz; canlı kamera çalışmaya devam eder)."""
@@ -699,6 +750,7 @@ class MainWindow(QMainWindow):
         c.error.connect(self.on_error)
         c.disconnected.connect(self.on_disconnected)
         c.analysis_ready.connect(self.on_analysis)
+        c.quality_ready.connect(self.on_quality)
         c.fps_updated.connect(lambda fps: self.fps_label.setText(f"Okuma hızı: {fps:.1f} FPS"))
         self.ai_check.toggled.connect(c.set_ai_enabled)
         c.ai_status.connect(self.on_ai_status)
@@ -852,6 +904,8 @@ class MainWindow(QMainWindow):
     def on_closed(self) -> None:
         self.live_view.clear_image()
         self.fps_label.setText("FPS: —")
+        self.quality_status.setText("Kalite: —")
+        self.quality_status.setToolTip("")
         if self.state != UiState.DISCONNECTED:
             self._set_state(UiState.IDLE)
             self.log_event("Kamera kapatıldı.")
@@ -1059,10 +1113,18 @@ class MainWindow(QMainWindow):
         )
         self.capture_view.show_frame(frame)
         h, w = frame.shape[:2]
+        avg = metadata.get("frame_average") or {}
+        q = metadata.get("quality") or {}
+        extra = (f", {avg['n_used']}/{avg['n_requested']} kare ortalaması" if avg.get("n_requested", 1) > 1 else "")
+        extra += f", kalite {q['level']}" if q.get("level") else ""
         self.capture_info.setText(
-            f"{w}×{h} px, {metadata.get('timestamp', '')} — kaydedilmedi"
+            f"{w}×{h} px, {metadata.get('timestamp', '')}{extra} — kaydedilmedi"
         )
-        self.log_event(f"Görüntü yakalandı ({w}×{h}).")
+        self.log_event(f"Görüntü yakalandı ({w}×{h}{extra}).")
+        for note in avg.get("notes") or []:
+            self.log_event("Kare ortalama: " + note)
+        for warn in q.get("warnings") or []:
+            self.log_event("Kalite uyarısı: " + warn)
         if self._pending_record:
             self._finish_record()
         if self._pending_analysis:

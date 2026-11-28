@@ -41,9 +41,20 @@
 * Çalışma alanı: `workspace/project_db.py` (proje→numune→oturum→ölçüm, referans ölçümler, doğrulama CSV dışa aktarımı).
   Arayüz: `interface/main_window.py` dock tabanlı; `tabs` sırası Kamera(0)/Ölçüm(1)/Yapay Zekâ(2) sabittir.
 
+## Analiz modülleri (v0.6, 28.11.2026 — Faz 2 kalibrasyonu kullanıcı kararıyla ertelendi)
+* Ayrıntı ve sentetik sonuçlar: `docs/ANALIZ_MODULLERI.md`. Hiçbir sonucu gerçek doğruluk gibi sunma.
+* `winding/analysis.py`: sınıf kuralları (tutarlılık kapısı, ±α simetri, örgü dengesi) sentetik taramayla
+  ayarlandı; değiştirirsen 5 tip × 8–40 tel taramasını (`tests/unit/test_winding.py`) yeniden çalıştır.
+* `ocr/`: motor isteğe bağlı (RapidOCR `--no-deps` kurulur; aksi halde opencv-python gelir ve PyQt5 ile çakışır).
+  `print_parser` okunan metni verir, ölçüm değil.
+* `reports/pdf_report.py`: DejaVu Sans `reports/fonts` içinde gömülü (Windows'ta sistemde yok).
+* `batch/`: kamerasız; çap analizi arka ışıklı siluet içindir, ön ışıklı sargı görüntüsünde güvenilmez.
+* `image_processing/quality.py`: kenar genişliği göstergedir, belirsizlik bütçesine katılmaz.
+* Analiz sekmesi sonuçları `results[...]["summary_tr"]` ile kaydedilir; PDF bu metni kullanır.
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
-`measurement/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
+`measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
 
 ## Komutlar
 * Testler: `pytest` (donanım testleri otomatik atlanır; `--run-hardware`, `--manual`)

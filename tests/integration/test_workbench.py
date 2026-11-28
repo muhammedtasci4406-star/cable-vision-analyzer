@@ -215,3 +215,19 @@ def test_print_ocr_analysis_from_fake_camera(qtbot, tmp_path):
         assert "print" in win.analysis_panel.results
     finally:
         ctrl.shutdown(3000)
+
+
+def test_quality_indicator_and_frame_averaging(qtbot, bench):
+    win, _ = bench
+    _open_live(qtbot, win)
+    qtbot.waitUntil(lambda: win.last_quality is not None, timeout=5000)
+    assert win.quality_status.text().startswith("Kalite:")
+    win.avg_spin.setValue(4)
+    qtbot.wait(400)                                     # son karelerin birikmesi
+    win.on_capture()
+    qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
+    avg = win.captured_metadata["frame_average"]
+    assert avg["n_requested"] == 4 and 1 <= avg["n_used"] <= 4
+    assert win.captured_metadata["quality"]["level"] in ("İYİ", "UYARI", "KÖTÜ")
+    assert "kare ortalaması" in win.capture_info.text()
+    assert '"capture_average": 4' in win.ui_settings_path.read_text(encoding="utf-8")

@@ -1,8 +1,8 @@
 """Toplu analiz: kayıtlı fotoğraf ve videolar üzerinde (kamera olmadan) analiz ve Excel çıktısı.
 
 Girdi: dosya ve/veya klasör yolları. Fotoğraflar (png, jpg, bmp, tif) tek kare, videolar
-(mp4, avi, mov, mkv, wmv) her ``video_step`` karede bir örneklenir. Her kare için seçilen
-analizler çalışır:
+(mp4, avi, mov, mkv, wmv) her ``video_step`` karede bir örneklenir. Her karede görüntü kalitesi
+(kenar genişliği, parlaklık, kontrast, uyarılar) ve seçilen analizler çalışır:
 
 * ``diameter``: canlı çap analiziyle aynı algoritma (yuvarlak nesne / yan görünüş)
 * ``section``: uç kesit, damar sayısı ve çapları
@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 
 from core.image_io import load_image
+from image_processing.quality import assess_quality
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".m4v"}
@@ -114,12 +115,7 @@ def analyze_item(item: BatchItem, analyses: Iterable[str] = ("diameter",), scale
     img = item.image
     row.height, row.width = img.shape[:2]
     scales = scales or {}
-    try:
-        from image_processing.quality import assess_quality
-
-        row.quality = assess_quality(img).as_dict()
-    except ImportError:
-        pass
+    row.quality = assess_quality(img).as_dict()
     for a in analyses:
         try:
             if a == "diameter":
@@ -178,7 +174,8 @@ def _flat(row: BatchRow) -> dict[str, Any]:
                          "Genişlik": row.width, "Yükseklik": row.height}
     q = row.quality
     if q:
-        d.update({"Keskinlik": q.get("sharpness"), "Parlaklık": q.get("mean_level"),
+        d.update({"Kalite": q.get("level"), "Kenar genişliği (px)": q.get("edge_width_px"),
+                  "Parlaklık": q.get("mean_level"), "Kontrast": q.get("contrast"),
                   "Kalite uyarıları": "; ".join(q.get("warnings") or []) or None})
     r = row.results.get("diameter")
     if r is not None:

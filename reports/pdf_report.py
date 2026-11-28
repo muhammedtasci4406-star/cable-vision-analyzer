@@ -158,6 +158,22 @@ def _mm_cell(row: dict) -> str:
     return s
 
 
+def _quality_text(res: dict) -> str:
+    q = res.get("capture_quality") or {}
+    avg = res.get("frame_average") or {}
+    if not q:
+        return "— (kaydedilmedi)"
+    s = q.get("level", "—")
+    if q.get("edge_width_px") is not None:
+        s += f", kenar genişliği ≈ {_num(q['edge_width_px'], 1)} px"
+    s += f", parlaklık {_num(q.get('mean_level'), 0)}"
+    if avg.get("n_requested", 1) > 1:
+        s += f", {avg.get('n_used')}/{avg.get('n_requested')} kare ortalaması"
+    for w in q.get("warnings") or []:
+        s += f" · {w}"
+    return s
+
+
 def _measurement_story(db, m: dict, st: dict) -> list:
     data = json.loads(m.get("data") or "{}")
     res = data.get("result") or {}
@@ -191,6 +207,7 @@ def _measurement_story(db, m: dict, st: dict) -> list:
          ("— (" + (_num(m.get("inner_px"), 1) + " px)" if m.get("inner_px") is not None else "ölçülmedi)"))),
         ("Ölçek kimliği", m.get("scale_id") or "— (ölçek yok)"),
         ("Kontrast / dairesellik", f"{_num(res.get('contrast'), 1)} / {_num(res.get('circularity'), 3)}"),
+        ("Görüntü kalitesi", _quality_text(res)),
     ], st))
     notes = ((res.get("diameter_mm") or {}).get("notes") or [])
     for n in notes:

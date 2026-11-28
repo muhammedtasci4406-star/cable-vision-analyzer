@@ -3,10 +3,12 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
-**Mevcut durum (v0.5): Faz 1 — kamera prototipi + canlı çap ön ölçümü (yuvarlak nesne/yüzük tespiti,
+**Mevcut durum (v0.6): Faz 1 — kamera prototipi + canlı çap ön ölçümü (yuvarlak nesne/yüzük tespiti,
 2 sn'de bir yeniden tarama), AI nesne doğrulayıcı (hazır model + uygulama içinden eğitim),
 proje/numune/oturum çalışma alanı, SQLite kablo kataloğu (yalnızca kaynaklı veri), ayrı bildirim
-sistemi, numune doğrulama altyapısı.**
+sistemi, numune doğrulama altyapısı. v0.6 ile: sargı analizi, uç kesit (damar sayısı/çapları),
+kılıf baskısı OCR, PDF rapor, kamerasız toplu analiz + Excel, odak/ışık göstergesi ve kare
+ortalama (`docs/ANALIZ_MODULLERI.md`; sonuçlar yalnızca sentetik görüntülerle doğrulandı).**
 Doğrulanmış kalibrasyon (Faz 2) henüz yok. Canlı çap piksel olarak ölçülür; mm yalnızca
 "hızlı ölçek" alınırsa ve **TAHMİNİ** etiketiyle gösterilir. Ayrıntı:
 `docs/CANLI_CAP_VE_KATALOG.md` ve `docs/YUVARLAK_NESNE_VE_AI.md`.
@@ -18,18 +20,25 @@ cd CABLE_VISION_ANALYZER
 py -3.12 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-dev.txt
+:: isteğe bağlı OCR (kılıf baskısı okuma):
+pip install -r requirements-ocr.txt
+pip install --no-deps rapidocr-onnxruntime==1.2.3
 ```
 
 ## Çalıştırma
 
 ```bat
 python main.py                 :: gerçek kamera
-python main.py --fake-camera   :: kamerasız deneme (Kamera 0: yan görünüş, 1: uç kesit, 2: kâğıt üzerinde yüzük)
+python main.py --fake-camera   :: kamerasız deneme (Kamera 0: yan görünüş, 1: uç kesit, 2: kâğıt üzerinde yüzük,
+                               ::   3: örgülü kablo, 4: dört damarlı uç kesit, 5: kılıf baskısı)
+python -m tools.batch_analyze <klasör> -o sonuc.xlsx --analiz cap,kesit,sargi,baski   :: kamerasız toplu analiz
 ```
 
 Arayüz (ayrıntı `docs/AI_VE_CALISMA_ALANI.md`): **+ Numune → Tara → Aç → Canlı analiz (F5) →
 Ölçümü kaydet (Ctrl+M).** Ölçümler `results/calisma_alani.sqlite` veritabanına, görüntüleri
 `results/captures/<numune>/` klasörüne yazılır. Koyu/açık tema araç çubuğundan değiştirilir.
+Analiz sekmesi yakalanan karede uç kesit, kılıf baskısı ve sargı analizini çalıştırır; Geçmiş
+sekmesinden seçili ölçümler için PDF rapor alınır; "Toplu analiz" kayıtlı fotoğraf/videoları işler.
 
 ## Testler
 
@@ -56,6 +65,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
 * `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `docs/ANALIZ_MODULLERI.md` — sargı, uç kesit, OCR, PDF rapor, toplu analiz, görüntü kalitesi (v0.6; sentetik sonuçlar ve sınırlar)
 * `catalog/data/kaynakli/*.csv` — üretici föylerinden aktarılan kayıtlar (veritabanının tohumu)
 * `validation/sablonlar/` — numune / referans ölçüm / görüntü / sonuç şablonları; rapor: `python -m tools.evaluate_validation <klasör>`
 * `PROJE_GEREKSINIMLERI.md` — ilk gereksinim taslağı (şartname v1.0 kararları önceliklidir)
@@ -63,5 +73,6 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 ## Test edilen sürümler
 
 Geliştirme ortamı (Linux, kamerasız): Python 3.13.18, opencv-python-headless 5.1.0,
-numpy 2.5.3, PyQt5 5.15.11, pytest 9.1.1, pytest-qt 4.5.0. Windows + Python 3.12
+numpy 2.5.3, PyQt5 5.15.11, openpyxl, reportlab 5.0.1, pytest 9.1.1, pytest-qt 4.5.0, pypdf 6.17.0;
+isteğe bağlı rapidocr-onnxruntime 1.2.3 + onnxruntime 1.29. Windows + Python 3.12
 üzerinde henüz test edilmedi.
