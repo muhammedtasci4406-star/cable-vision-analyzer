@@ -90,9 +90,9 @@ class AnalysisWorker(QObject):
     @pyqtSlot()
     def initialize(self) -> None:
         try:
-            from ai.learned_detector import LearnedRoundDetector
+            from ai.yolo_runtime import CombinedProposer   # v0.10: YOLO11 + v0.9 dedektörü
 
-            self._ai = LearnedRoundDetector()
+            self._ai = CombinedProposer()
             self.ai_status.emit(self._ai.available, self._ai.message_tr)
         except Exception as exc:  # AI isteğe bağlıdır
             log.warning("AI dedektörü başlatılamadı: %s", exc)

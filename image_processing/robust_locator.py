@@ -184,7 +184,7 @@ class LiveLocator:
             objs = tracker.update(gray)
             full, next_s = tracker.last_was_full_scan, tracker.seconds_to_next_scan()
         else:
-            objs, full, next_s = detect_round_objects(gray), True, None
+            objs, full, next_s = detect_round_objects(gray, weak_outer=True), True, None
         min_d = MIN_ROUND_FRACTION * min(roi.w, roi.h)
         objs = [o for o in objs if o.outer_d.value is not None and o.outer_d.value >= min_d]
         if seed_l is not None:

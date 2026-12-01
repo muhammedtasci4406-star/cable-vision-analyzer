@@ -447,7 +447,7 @@ def _fit_edge_near(xy, rays, mag, circle) -> EdgeFit | None:
 
 def measure_candidate(grad_mag: np.ndarray, cand: Candidate, object_id: int = 0,
                       search: tuple[float, float] = (0.25, 1.45), seed: int = 0,
-                      min_peak: float = 4.0, noise_q: float = 50.0) -> RoundObject | None:
+                      min_peak: float = 4.0, noise_q: float = 50.0, weak_outer: bool = False) -> RoundObject | None:
     """``min_peak``: anlamlı gradyan tepesinin alt sınırı. Odağı tam olmayan webcam görüntüsünde
     (kenar genişliği 8–13 px) kenar gradyanı 3–6 düzeyine iner; uç kesit damar analizi 2,0 kullanır."""
     h, w = grad_mag.shape
@@ -462,9 +462,21 @@ def measure_candidate(grad_mag: np.ndarray, cand: Candidate, object_id: int = 0,
         return None
     # Birincil çember: destek × kenar gücü en yüksek olan
     primary = max(circles, key=lambda c: c["support"] * c["strength"])
-    conc = [c for c in circles
-            if math.hypot(c["cx"] - primary["cx"], c["cy"] - primary["cy"]) < 0.08 * max(c["r"], primary["r"])
-            and c["strength"] >= 0.5 * primary["strength"]]
+    # Eş merkezli çemberler. v0.10: güçlü bir iç kenarın (boru/hortum deliği: koyu delik, açık kılıf)
+    # DIŞINDA kalan, zayıf ama TAM çevrili bir çember de dış kenar sayılır. Simülasyon, düşük kontrastlı
+    # kılıf + koyu delikte iç çapın dış çap sanıldığını gösterdi (zayıf dış kenar 0,5 eşiğinde atılıyordu).
+    def _concentric(c):
+        if math.hypot(c["cx"] - primary["cx"], c["cy"] - primary["cy"]) >= 0.08 * max(c["r"], primary["r"]):
+            return False
+        if c["strength"] >= 0.5 * primary["strength"]:
+            return True
+        if not weak_outer:          # damar ölçümünde kapalı: komşu damar/kılıf dış çember sanılmasın
+            return False
+        if not (c["r"] > 1.1 * primary["r"] and c["strength"] >= 0.12 * primary["strength"]):
+            return False
+        # tam çevrili kenar ya da adayı üreten yöntemin (kontur/Hough) de gördüğü kapalı sınır
+        return c["support"] >= 0.85 or (c["support"] >= 0.5 and abs(c["r"] - cand.r) < 0.1 * cand.r)
+    conc = [c for c in circles if _concentric(c)]
     outer_c = max((c for c in conc if c["support"] >= MIN_SUPPORT), key=lambda c: c["r"], default=None)
     if outer_c is None:
         return None
@@ -571,6 +583,7 @@ def detect_round_objects(
     grad: np.ndarray | None = None,
     verifier=None,
     verifier_threshold: float = 0.5,
+    weak_outer: bool = False,
 ) -> list[RoundObject]:
     """Görüntüdeki yuvarlak nesneleri bulur ve ölçer (koordinatlar ``gray`` içinde).
 
@@ -582,7 +595,7 @@ def detect_round_objects(
     cands = generate_candidates(gray, extra_candidates)
     objs = []
     for i, c in enumerate(cands):
-        o = measure_candidate(grad, c, i)
+        o = measure_candidate(grad, c, i, weak_outer=weak_outer)
         if o is None:
             continue
         if verifier is not None:
@@ -629,7 +642,8 @@ class RoundTracker:
         if now - self.last_scan >= self.rescan_interval_s:
             extra = self.extra_candidate_source(gray) if self.extra_candidate_source else None
             found = detect_round_objects(gray, extra, self.max_objects, grad=grad,
-                                         verifier=self.verifier, verifier_threshold=self.verifier_threshold)
+                                         verifier=self.verifier, verifier_threshold=self.verifier_threshold,
+                                         weak_outer=True)
             self.objects = self._assign_ids(found)
             self.last_scan = now
             self.last_was_full_scan = True
@@ -640,7 +654,7 @@ class RoundTracker:
         updated = []
         for o in self.objects:
             c = Candidate(o.center[0], o.center[1], o.radius, "TAKIP")
-            m = measure_candidate(grad, c, o.object_id, search=(0.25, 1.25))
+            m = measure_candidate(grad, c, o.object_id, search=(0.25, 1.25), weak_outer=True)
             if m is not None and math.hypot(m.center[0] - o.center[0], m.center[1] - o.center[1]) < 0.5 * o.radius:
                 updated.append(RoundObject(o.object_id, m.outer, m.inner, m.outer_d, m.inner_d, m.status,
                                            tuple(sorted(set(o.sources) | {"TAKIP"})), m.warnings, o.ai_score))

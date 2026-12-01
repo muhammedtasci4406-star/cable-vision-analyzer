@@ -403,6 +403,8 @@ class MainWindow(QMainWindow):
         m_ai.addSeparator()
         m_ai.addAction("Dedektörü kendi karelerimle eğit", lambda: self.ai_panel.start_detector_training())
         m_ai.addAction("Yerleşik dedektöre dön", self.ai_panel.on_detector_revert)
+        m_sim = mb.addMenu("&Simülasyon")
+        m_sim.addAction("Simülasyon penceresi (sanal kablo + sanal kamera)…", self.open_simulation)
         m_view = mb.addMenu("&Görünüm")
         grp = QActionGroup(self)
         self.theme_actions = {}
@@ -728,6 +730,17 @@ class MainWindow(QMainWindow):
         self.batch_dialog.show()
         self.batch_dialog.raise_()
         return self.batch_dialog
+
+    def open_simulation(self):
+        """Simülasyon penceresi (modsuz). Sonuçları SİMÜLASYON olarak etiketlenir, ölçüm kaydına yazılmaz."""
+        from interface.simulation_dialog import SimulationDialog
+
+        if getattr(self, "simulation_dialog", None) is None:
+            self.simulation_dialog = SimulationDialog(out_dir=self.captures_dir.parent, parent=self)
+            self.simulation_dialog.log.connect(self.log_event)
+        self.simulation_dialog.show()
+        self.simulation_dialog.raise_()
+        return self.simulation_dialog
 
     def _expected_cores(self) -> int | None:
         eid = self.expected_combo.currentData()

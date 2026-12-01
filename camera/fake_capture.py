@@ -51,6 +51,8 @@ class FakeDevice:
     backend_name: str = "FAKE"
     unplugged: bool = False
     pattern: str = "side"   # "side": yan görünüş bandı, "round": uç kesit dairesi
+    # v0.10: (genişlik, yükseklik, kare no) → BGR kare üreten kaynak (ör. simulation.live_scene.SimulationScene)
+    frame_source: object | None = None
 
 
 class FakeCapture:
@@ -84,6 +86,8 @@ class FakeCapture:
         if dev.fail_after_reads is not None and self._reads > dev.fail_after_reads + dev.empty_first_frames:
             return False, None
         self._frame_index += 1
+        if dev.frame_source is not None:
+            return True, dev.frame_source(self._w, self._h, self._frame_index)
         return True, synthetic_frame(self._w, self._h, self._frame_index, dev.pattern)
 
     def get(self, prop_id: int) -> float:

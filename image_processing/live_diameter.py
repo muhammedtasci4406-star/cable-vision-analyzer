@@ -213,7 +213,7 @@ def analyze_frame(
             objs = tracker.update(gray)
             full, next_s = tracker.last_was_full_scan, tracker.seconds_to_next_scan()
         else:
-            objs, full, next_s = detect_round_objects(gray), True, None
+            objs, full, next_s = detect_round_objects(gray, weak_outer=True), True, None
         # Çok küçük yuvarlaklar (yazıdaki "O" harfi, toz, vida başı) birincil nesne olmaz
         min_d = MIN_ROUND_FRACTION * min(roi.w, roi.h)
         objs = [o for o in objs if o.outer_d.value is not None and o.outer_d.value >= min_d]
@@ -265,7 +265,11 @@ def promote_container(objs: list[RoundObject]) -> list[RoundObject]:
         p = objs[0]
         for i, o in enumerate(objs[1:], 1):
             d = math.hypot(o.center[0] - p.center[0], o.center[1] - p.center[1])
-            if o.radius >= 1.3 * p.radius and d + p.radius <= 1.05 * o.radius and o.outer.support >= 0.6:
+            # v0.10: birincil nesne, büyük nesnenin kendi iç kenarıysa (boru/hortum deliği) kenar desteği
+            # 0,55 de yeterli: iç kenar ile delik aynı çember → büyük nesne gerçekten halka/borudur.
+            own_hole = (o.inner is not None and abs(o.inner.major - p.outer.major) < 0.05 * p.outer.major)
+            if o.radius >= 1.3 * p.radius and d + p.radius <= 1.05 * o.radius and (
+                    o.outer.support >= 0.6 or (own_hole and o.outer.support >= 0.55)):
                 objs.insert(0, objs.pop(i))
                 changed = True
                 break

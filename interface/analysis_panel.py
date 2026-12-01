@@ -130,10 +130,28 @@ class AnalysisPanel(QWidget):
         from winding.analysis import analyze_winding, draw_winding_overlay
 
         k, sid = self.scale_provider("SIDE")
-        res = analyze_winding(frame, mm_per_px=k, scale_id=sid)
+        assist = _yolo_assist(frame)
+        geo = assist.get("geometry")
+        kw = {} if geo is None else {"center": geo[0], "axis_angle_deg": geo[1], "diameter_px": geo[2]}
+        res = analyze_winding(frame, mm_per_px=k, scale_id=sid, **kw)
+        if geo is not None and not res.families:          # YOLO konumu işe yaramadıysa modülün kendi bulucusu
+            res = analyze_winding(frame, mm_per_px=k, scale_id=sid)
+            geo = None
         self.last_winding = res
-        self.results["winding"] = dict(res.as_dict(), summary_tr=res.summary_tr())
-        lines = [res.summary_tr()]
+        extra = []
+        if geo is not None:
+            extra.append(f"Kablo konumu: YOLO11 segmentasyon maskesi (tespit skoru {assist['detection_score']:.2f})")
+        if assist.get("note_tr"):
+            extra.append(assist["note_tr"])
+            lab = res.classification.label
+            if lab is not None and assist["cls"][0] not in (lab.value, "PLAIN" if lab.value == "UNKNOWN" else ""):
+                extra.append("UYARI: kural tabanlı sınıf ile YOLO önerisi uyuşmuyor; görüntüyü kontrol edin.")
+        summary = res.summary_tr() + ("\n" + "\n".join(extra) if extra else "")
+        self.results["winding"] = dict(res.as_dict(), summary_tr=summary,
+                                       yolo={"class": assist["cls"][0] if assist.get("cls") else None,
+                                             "score": assist["cls"][1] if assist.get("cls") else None,
+                                             "geometry_used": geo is not None})
+        lines = [summary]
         lines += [f"Uyarı: {w}" for w in res.warnings]
         lines.append(f"Süre: {res.processing_ms:.0f} ms")
         self.winding_label.setText("\n".join(lines))
@@ -174,3 +192,12 @@ class AnalysisPanel(QWidget):
         self.print_label.setText("\n".join(lines))
         self.log.emit("Baskı okuma: " + res.summary_tr().replace("\n", " | "))
         return res
+
+
+def _yolo_assist(frame: np.ndarray) -> dict:
+    try:
+        from ai.yolo_runtime import winding_assist
+
+        return winding_assist(frame)
+    except Exception:  # YOLO isteğe bağlıdır
+        return {}

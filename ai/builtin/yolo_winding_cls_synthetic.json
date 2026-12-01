@@ -1,0 +1,24 @@
+{
+  "architecture": "yolo11n-cls",
+  "task": "classify",
+  "classes": [
+    "BRAIDED",
+    "CROSS_WOUND",
+    "PARALLEL_AXIAL",
+    "PARALLEL_RING",
+    "PLAIN",
+    "SPIRAL"
+  ],
+  "imgsz": 224,
+  "training_data": "yalnızca sentetik",
+  "n_train_per_class": 700,
+  "n_val_per_class": 120,
+  "epochs": 12,
+  "train_seconds": 1052,
+  "metrics_synthetic_val": {
+    "top1": 0.9652777910232544,
+    "top5": 0.9972222447395325
+  },
+  "created": "2026-12-01T14:50:57+00:00",
+  "warning": "Başarım yalnızca sentetik doğrulama setindedir; gerçek kamera başarımı değildir."
+}

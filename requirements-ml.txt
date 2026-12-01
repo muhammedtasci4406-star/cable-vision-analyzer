@@ -7,5 +7,10 @@
 torch>=2.4
 onnx>=1.16
 #
-# Büyük YOLOv8 eğitimi (tools/train_round_detector.py) isterseniz ayrıca: pip install ultralytics>=8.3
+# v0.10 YOLO11 eğitimi (tools/train_yolo.py):
+#   pip install ultralytics>=8.3
+#   pip uninstall -y opencv-python && pip install --force-reinstall --no-deps opencv-python-headless
+#   (ultralytics GUI'li opencv-python çeker; PyQt5 ile çakışır)
+# Ultralytics YOLO AGPL-3.0 lisanslıdır: kapalı kaynak dağıtımda kurumsal lisans gerekir.
+# Uygulama, YOLO modellerini onnxruntime (varsa, daha hızlı) veya OpenCV dnn ile çalıştırır.
 # scikit-learn        # Faz 7: SVM / Random Forest sargı sınıflandırma

@@ -3,6 +3,7 @@
 Kullanım:
     python main.py                 # gerçek kamera(lar)
     python main.py --fake-camera   # donanımsız deneme (sentetik görüntü)
+    python main.py --sim-camera    # sanal kablo + sanal kamera (SİMÜLASYON; her hazır kablo bir kamera)
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ def setup_logging(config: AppConfig, verbose: bool = False) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=f"{SOFTWARE_NAME} {SOFTWARE_VERSION}")
     parser.add_argument("--fake-camera", action="store_true", help="Sahte kamera ile çalıştır")
+    parser.add_argument("--sim-camera", action="store_true",
+                        help="Sanal kameralar: her hazır sanal kablo bir kamera (SİMÜLASYON)")
     parser.add_argument("--verbose", action="store_true", help="Ayrıntılı günlük")
     args = parser.parse_args(argv)
 
@@ -54,7 +57,19 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
     app.setApplicationName(SOFTWARE_NAME)
 
-    if args.fake_camera:
+    if args.sim_camera:
+        from camera.fake_capture import FakeCameraFactory, FakeDevice
+        from simulation.cable_model import PRESETS
+        from simulation.live_scene import SimulationScene
+
+        devices = {}
+        for i, spec in enumerate(PRESETS.values()):
+            sc = SimulationScene(spec, fixture=False, seed=i)
+            devices[i] = FakeDevice(width=sc.cam.width, height=sc.cam.height, supported_resolutions=(
+                (sc.cam.width, sc.cam.height),), backend_name="SIM", frame_source=sc.frame_source)
+        cam_config = replace(config.camera, backends=("FAKE",))
+        controller = CameraController(cam_config, FakeCameraFactory(devices), grab_interval_ms=33)
+    elif args.fake_camera:
         from camera.fake_capture import FakeCameraFactory, FakeDevice
 
         factory = FakeCameraFactory(

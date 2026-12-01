@@ -52,11 +52,27 @@
 * `image_processing/quality.py`: kenar genişliği göstergedir, belirsizlik bütçesine katılmaz.
 * Analiz sekmesi sonuçları `results[...]["summary_tr"]` ile kaydedilir; PDF bu metni kullanır.
 
+## YOLO11 ve simülasyon (v0.10, 01.12.2026)
+* Ayrıntı: `docs/V010_YOLO_VE_SIMULASYON.md`. Tüm başarım sayıları sentetik/simülasyon; gerçek doğruluk gibi sunma.
+* `ai/yolo_runtime.py`: YOLO11n-seg (`kablo_yan`, `kablo_uc`, `damar`) + YOLO11n-cls (sargı, 6 sınıf), onnxruntime
+  yoksa OpenCV dnn. YOLO yalnızca konum/sınıf önerir; mm vermez. `CombinedProposer` = YOLO + v0.9 dedektörü
+  (canlı AI aday kaynağı). Kullanıcı modelleri `models/yolo_*.onnx` yerleşikten önce gelir.
+* Eğitim: `tools/train_yolo.py` (ultralytics yalnızca eğitimde; GUI'li opencv-python çeker → headless'e geri dön).
+  Veri `ai/yolo_dataset.py` (simülasyondan). Ultralytics AGPL-3.0: ticari dağıtım kararı E-15 ile birlikte.
+* `simulation/`: `virtual_camera` (iğne deliği, yan görünüş perspektifi korunur), `cable_model` (hazır örnekler
+  katalog verisi DEĞİL), `runner` (canlı analizle aynı fonksiyonlar; ölçek `SIMULATION_IDEAL`), `live_scene`
+  (FakeDevice.frame_source), `report` (her sayfada SİMÜLASYON), `sweep`. Arayüz `interface/simulation_dialog.py`.
+* Yan görünüşte çap arka ışıklı kareden, sargı ön ışıklı kareden (şartname). Sargı konumu: arka ışık ölçümü >
+  YOLO maskesi > sargı modülünün bant bulucusu.
+* `round_detector.measure_candidate(weak_outer=True)` yalnızca canlı yuvarlak nesne yolunda; kesit damar
+  ölçümünde açma (komşu damar dış çember sanılır).
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
 `measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
 
 ## Komutlar
 * Testler: `pytest` (donanım testleri otomatik atlanır; `--run-hardware`, `--manual`)
-* Kamerasız arayüz: `python main.py --fake-camera`
+* Kamerasız arayüz: `python main.py --fake-camera`; sanal kablo kameraları: `python main.py --sim-camera`
+* Simülasyon: `python -m tools.simulate --hepsi --pdf s.pdf`, tarama `--tarama 60`
 * Kamera teşhis: `python -m tools.camera_probe`

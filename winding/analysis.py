@@ -244,6 +244,13 @@ def _find_peaks(patch: np.ndarray, max_peaks: int = 6):
         if work[i, j] <= 0:
             break
         f = _refine(F, i, j, fx, fy)
+        # v0.10: düz (sargısız) kılıfta silindir gölgelemesinin artığı, alçak geçiren sınırın hemen
+        # üstünde, eksene paralel (f_x ≈ 0) sahte bir tepe verir; simülasyonda her düz kablo "eksenel
+        # paralel, ≈9 tel" çıkıyordu. Bu bölgedeki tepe sargı sayılmaz.
+        if abs(f[0]) * w < 1.0 and abs(f[1]) * h < 1.5 * MIN_CYCLES:
+            r = int(PAD * 2.5)
+            work[max(0, i - r): i + r + 1, max(0, j - r): j + r + 1] = 0
+            continue
         peaks.append((f, float(F[i, j]) / med))
         r = int(PAD * 2.5)
         work[max(0, i - r): i + r + 1, max(0, j - r): j + r + 1] = 0
