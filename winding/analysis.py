@@ -547,6 +547,7 @@ def draw_winding_overlay(image: np.ndarray, res: WindingResult) -> np.ndarray:
         cv2.line(out, (int(cx - ln * dx), int(cy - ln * dy)), (int(cx + ln * dx), int(cy + ln * dy)), col, 2 * t,
                  cv2.LINE_AA)
     label = f"{res.label_tr}" + (f"  a={res.families[0].angle.value:.1f} deg" if res.families else "")
-    cv2.putText(out, label.encode("ascii", "replace").decode(), (10, 30 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * t,
+    tr = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")      # OpenCV yazı tipi Türkçe karakter çizemez
+    cv2.putText(out, label.translate(tr).encode("ascii", "replace").decode(), (10, 30 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * t,
                 (0, 255, 255), 2 * t, cv2.LINE_AA)
     return out

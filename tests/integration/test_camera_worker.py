@@ -230,6 +230,10 @@ def test_round_object_rescan_cycle_and_ai_fallback(qtbot, monkeypatch, tmp_path)
 
     monkeypatch.setattr(ld, "DEFAULT_MODEL_PATH", tmp_path / "yok.onnx")
     monkeypatch.setattr(ld, "BUILTIN_MODEL_PATH", tmp_path / "yok2.onnx")
+    import ai.yolo_runtime as yr                         # v0.10: yerleşik YOLO modeli de yok sayılır
+    monkeypatch.setattr(yr, "USER_DIR", tmp_path)
+    monkeypatch.setattr(yr, "BUILTIN_DIR", tmp_path)
+    monkeypatch.setattr(yr, "_SEG", None)
 
     factory = FakeCameraFactory({0: FakeDevice(width=640, height=480, pattern="round")})
     ctrl = CameraController(CFG, factory, grab_interval_ms=5)

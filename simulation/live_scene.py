@@ -65,8 +65,9 @@ class SimulationScene:
             out = self.cam.apply(img, self._rng, motion_px=mot)
         if self.label:
             s = max(1, out.shape[1] // 640)
-            cv2.rectangle(out, (0, 0), (int(330 * s), 22 * s), (0, 0, 160), -1)
-            cv2.putText(out, "SIMULASYON - sanal kamera", (8, 16 * s), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * s,
+            x0 = out.shape[1] - int(260 * s)
+            cv2.rectangle(out, (x0, 0), (out.shape[1], 22 * s), (0, 0, 160), -1)
+            cv2.putText(out, "SIMULASYON - sanal kamera", (x0 + 8, 16 * s), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * s,
                         (255, 255, 255), s, cv2.LINE_AA)
         return out
 

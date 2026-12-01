@@ -1,0 +1,29 @@
+{
+  "architecture": "yolo11n-seg",
+  "task": "segment",
+  "classes": [
+    "kablo_yan",
+    "kablo_uc",
+    "damar"
+  ],
+  "imgsz": 416,
+  "training_data": "yalnızca sentetik",
+  "n_train_synthetic": 4000,
+  "n_val_synthetic": 500,
+  "epochs": 8,
+  "train_seconds": 4218,
+  "device": "cpu",
+  "metrics_synthetic_val": {
+    "box_map50": 0.9997410937329733,
+    "box_map50_95": 0.956075601360045,
+    "mask_map50": 0.9440998425813634,
+    "mask_map50_95": 0.697137160744754,
+    "per_class_mask_map50_95": {
+      "kablo_yan": 0.9894402262865661,
+      "kablo_uc": 0.2619321088754616,
+      "damar": 0.840039147072234
+    }
+  },
+  "created": "2026-12-01T16:01:33+00:00",
+  "warning": "Başarım yalnızca sentetik doğrulama setindedir; gerçek kamera başarımı değildir."
+}

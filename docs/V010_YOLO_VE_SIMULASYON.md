@@ -51,11 +51,28 @@ Eğitim: bu geliştirme ortamında **yalnızca CPU** (4 çekirdek). Veri tamamen
 
 ### 3.2 Kablo segmentasyonu (YOLO11n-seg, 416 px)
 
-SEG_SONUCLARI
+* Veri: 4 000 eğitim + 500 doğrulama sentetik sahne (yan görünüş, uç kesit, %6 kablosuz sahne, dikkat
+  dağıtıcı nesneler, %15 gri tonlu). Sınıflar: `kablo_yan`, `kablo_uc`, `damar`.
+* COCO ön eğitimli `yolo11n-seg.pt`'den başlandı; 8 tur, ≈70 dk (CPU).
+* **Sentetik doğrulama:** kutu mAP50 0,9997, kutu mAP50-95 0,956; maske mAP50 0,944, maske mAP50-95 0,697.
+* Sınıf başına maske mAP50-95: `kablo_yan` 0,989, `damar` 0,840, `kablo_uc` 0,262.
+* `kablo_uc` maskesi zayıf (damarlarla örtüşme); uygulama bu sınıfın yalnızca **kutusunu** aday olarak
+  kullanır, çap yine klasik ölçümden gelir.
 
 ### 3.3 v0.9 dedektörü ile karşılaştırma (aynı sahneler)
 
-KARSILASTIRMA
+Her set 150 sahne, `python -m tools.compare_detectors`. (Sentetik; gerçek kamera başarımı değildir.)
+
+| Set | Dedektör | Bulma (recall) | Kesinlik (precision) | Süre/kare (CPU) |
+|---|---|---|---|---|
+| A: v0.9'un kendi üreticisi | v0.9 | %100 | %94,9 (8 yanlış) | 5,6 ms |
+| A: v0.9'un kendi üreticisi | YOLO11n-seg | %100 | %100 | 30,8 ms |
+| B: simülasyon uç kesitleri | v0.9 | %100 | %74,3 (52 yanlış) | — |
+| B: simülasyon uç kesitleri | YOLO11n-seg | %100 | %100 | 29,4 ms |
+| B: simülasyon yan görünüşleri | YOLO11n-seg (`kablo_yan`) | %100 | — | — |
+
+v0.9'da yan görünüş sınıfı yoktu. YOLO daha yavaştır (≈30 ms) ama canlı akışta her karede değil, aday
+üretimi için kullanılır; v0.9 dedektörü `CombinedProposer` içinde yardımcı olarak kaldı.
 
 ## 4. Simülasyon
 
@@ -86,11 +103,51 @@ Simülasyon, uygulamanın canlı görüntüde kullandığı fonksiyonların **ay
 
 ### 4.3 Hazır kablolarla sonuç (720p sanal web kamerası, kablo kadrajın ≈1/3'ü)
 
-HAZIR_SONUCLAR
+Tam çıktı: `python -m tools.simulate --hepsi --pdf out.pdf` (PDF'in her sayfasında SİMÜLASYON bandı var).
+
+| Hazır kablo | Dış çap hatası | Sargı / damar | YOLO |
+|---|---|---|---|
+| Düz kılıf Ø6, arka ışık | +%0,17 ✔ | — | kablo_yan ✔ |
+| Düz kılıf Ø6, yalnızca ön ışık (zor) | −%28,4 ✘ (4,29 mm) | kural "eksenel" ✘ | PLAIN ✔ |
+| Spiral Ø12, α=30°, 24 tel | +%0,56 ✔ | spiral ✔, α 30,000°, 24 tel ✔ | SPIRAL ✔ |
+| Örgü Ø8, α=35° | +%0,41 ✔ | örgü ✔, α 35,001°, 24 tel ✔ | BRAIDED ✔ |
+| Çapraz Ø15, α=40°, 30 tel | +%0,56 ✔ | çapraz ✔, α 40,000°, 30 tel ✔ | CROSS_WOUND ✔ |
+| Eksenel paralel Ø10, 36 tel | +%0,56 ✔ | eksenel ✔, 36 tel ✔ | PARALLEL_AXIAL ✔ |
+| Halka Ø10 | +%0,55 ✔ | halka ✔, α 89,996° | PARALLEL_RING ✔ |
+| 3 damar Ø9,8 | −%0,01 ✔ | 3/3 damar, renkler ✔, damar Ø +%0,3 | kablo_uc, 3 damar ✔ |
+| 5 damar Ø14 | +%0,02 ✔ | 5/5 damar, renkler ✔, damar Ø −%0,2 | kablo_uc, 5 damar ✔ |
+| Hortum Ø12 / iç Ø8 (beyaz kılıf) | +%0,01 ✔ | iç çap −%0,03 ✔ | kablo_uc ✔ |
+
+Notlar:
+* Yan görünüşte kalan +%0,4–0,6, bölüm 4.1'deki fiziksel perspektif etkisidir (Faz 2 pim regresyonu sabit
+  mesafede bunun çoğunu alır, tamamını değil).
+* **Tel arası boşluk** her durumda +%40–100 sapmalı; hedef dışı sayılmalı, şimdilik yalnızca bilgi amaçlı.
+* 3 damarlı kesitte **kesit modülünün kendi dış çapı** 8,08 mm (gerçek 9,8) buldu; asıl dış çap satırı
+  (canlı dedektör) doğru. Raporlanan dış çap canlı dedektörden gelir.
+* Hortum hazır örneği beyaz kılıfa çevrildi; gri/turuncu kılıf gri zeminde hâlâ başarısız (bölüm 5, madde 3).
 
 ### 4.4 Toplu tarama (rastgele sanal kablolar)
 
-TARAMA
+60 rastgele sanal kablo (kamera, mesafe, çap, sargı, renk, ışık rastgele), YOLO açık,
+`python -m tools.simulate --tarama 60`.
+
+| Büyüklük | Hedef içinde | Not |
+|---|---|---|
+| Dış çap | 54/59 | MAE 0,176 mm; 1 sahnede ölçülemedi (—) |
+| Sargı açısı α | 21/21 | MAE 0,004° |
+| Dik periyot | 21/21 | MAE 0,003 mm |
+| Tel sayısı | 18/18 | |
+| Sargı türü (kural) | 19/21 | düz kılıflarda hatalı |
+| Sargı türü (YOLO11n-cls) | 29/29 | düz kılıflar dahil |
+| YOLO kablo tespiti | 55/60 | |
+| Damar sayısı (klasik) | 19/26 | <1,3 mm küçük damarlar güvenilmez |
+| Damar sayısı (YOLO önerisi) | 19/26 | |
+| Damar çapı | 20/21 | |
+| İletken çapı | 18/19 | |
+| İç çap (boru) | 3/3 | |
+
+Bunlar **simülasyon** sonuçlarıdır; gerçek kamera, ışık ve kabloyla doğrulama Faz 2 kalibrasyonu ve
+etiketli gerçek karelerle yapılmalıdır.
 
 ## 5. Simülasyonun bulduğu ve düzeltilen hatalar
 

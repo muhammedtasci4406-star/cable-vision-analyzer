@@ -107,7 +107,7 @@ PRESETS: dict[str, CableSpec] = {p.name: p for p in [
     CableSpec("5 damarlı kablo uç kesiti Ø14 mm", "end", 14.0, n_cores=5, core_d_mm=3.9,
               conductor_d_mm=2.2, jacket_color="siyah"),
     CableSpec("Boru/hortum uç kesiti Ø12 mm, iç Ø8 mm", "end", 12.0, n_cores=0, inner_d_mm=8.0,
-              jacket_color="gri"),
+              jacket_color="beyaz"),
 ]}
 
 

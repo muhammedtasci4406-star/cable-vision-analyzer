@@ -385,7 +385,9 @@ def draw_simulation_overlay(frame: np.ndarray, dres, wres, sres, yolo: dict) -> 
         cv2.putText(out, txt, (10, out.shape[0] - 14 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * t, (0, 255, 0), 2 * t,
                     cv2.LINE_AA)
     # her karede görünür simülasyon etiketi
-    cv2.rectangle(out, (0, 0), (out.shape[1], 22 * t), (0, 0, 160), -1)
-    cv2.putText(out, "SIMULASYON - gercek olcum degildir", (8, 16 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * t,
+    # sağ üst köşe: analiz yazılarının (sol üst / sol alt) üstüne binmesin
+    x0 = out.shape[1] - 330 * t
+    cv2.rectangle(out, (x0, 0), (out.shape[1], 22 * t), (0, 0, 160), -1)
+    cv2.putText(out, "SIMULASYON - gercek olcum degildir", (x0 + 8, 16 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * t,
                 (255, 255, 255), t, cv2.LINE_AA)
     return out
