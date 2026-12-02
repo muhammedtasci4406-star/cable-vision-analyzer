@@ -24,9 +24,25 @@ from typing import Any
 import numpy as np
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
-    QVBoxLayout, QWidget,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from dataset_tools.tasks import TASKS
@@ -616,6 +632,7 @@ class ModelWorkshop(QDialog):
         self.anomaly_result = r
         verdict = ("karar yok (eşik yok)" if r.is_anomalous is None else
                    f"{len(r.regions)} anormal bölge" if r.is_anomalous else "anormal bölge bulunmadı")
-        text = f"Anomali: skor {r.image_score:.4f} / eşik {r.threshold if r.threshold is not None else '—'} — {verdict}"
+        thr = f"{r.threshold:.4f}" if r.threshold is not None else "—"
+        text = f"Anomali: skor {r.image_score:.4f} / eşik {thr} — {verdict}"
         self.an_out.appendPlainText(text + "\n" + "\n".join(r.notes))
         self.overlay_ready.emit(draw_anomaly_overlay(frame, r), text + " (düşük güven)")

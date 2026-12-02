@@ -95,6 +95,15 @@
 * `catalog/compare.py`: uygunluk yalnız kaynaktaki sınırla (min/maks, ovality_max_pct); yaklaşık değer → SINIR_YOK.
   Eşleştirme toleransını şartname gibi kullanma. Karar U (k=2) ile: UYGUN / UYGUN_DEGIL / BELIRSIZ.
 
+## v0.14 (02.12.2026): Aşama 7 (arayüz entegrasyonu)
+* `docs/V014_ARAYUZ_ENTEGRASYONU.md`. Yeni uzun işler `interface/task_runner.TaskRunner` ile (eski işçiler aynen).
+* `interface/calibration_dialog.py` + `MainWindow.activate_calibration`: etkinleştirmeden önce `check_match`;
+  kamera özelliği değişince kalibrasyon düşer. Pimler hangi mercek düzeltmesiyle ölçüldüğünü saklar.
+* `calibration/undistort.py`: `CameraWorker` kareyi düzeltir; boyut farkında kare değişmez + tek uyarı.
+* `interface/conformity_panel.py`: ovalite (uç kesit elips / yan görünüş döndürerek) + `catalog.compare`.
+* `interface/model_workshop.py`: veri seti/eğitim/kayıt/anomali; eğitim akışı `training/workflow.py`
+  (CLI ile ortak). Durdurulan eğitim kayda eklenmez; runtime'a verirken eski dosya `.bak`.
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
 `measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/`, `dataset_tools/`, `training/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.

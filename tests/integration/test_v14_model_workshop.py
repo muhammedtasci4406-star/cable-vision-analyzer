@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import pytest
 
-from dataset_tools.manifest import read_rows, write_rows, IMAGE_COLUMNS
+from dataset_tools.manifest import IMAGE_COLUMNS, read_rows, write_rows
 from interface.model_workshop import ModelWorkshop, build_anomaly_job
 
 FOLDERS = {"parallel": "PARALLEL_AXIAL", "parallel_ring": "PARALLEL_RING", "braided": "BRAIDED"}

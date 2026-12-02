@@ -19,8 +19,16 @@ from typing import Any
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
-    QDoubleSpinBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QDoubleSpinBox,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
 from catalog.compare import Comparison, Verdict, compare_product
@@ -33,6 +41,11 @@ VERDICT_COLORS = {
     Verdict.UYGUN: "#1b7a1b", Verdict.UYGUN_BELIRSIZLIKSIZ: "#4d7a1b",
     Verdict.UYGUN_DEGIL: "#a01b1b", Verdict.UYGUN_DEGIL_BELIRSIZLIKSIZ: "#a0461b",
     Verdict.BELIRSIZ: "#a06000", Verdict.SINIR_YOK: "#666666", Verdict.OLCUM_YOK: "#666666",
+}
+VERDICT_SHORT = {
+    Verdict.UYGUN: "Uygun", Verdict.UYGUN_DEGIL: "Uygun değil", Verdict.BELIRSIZ: "Belirsiz (karar yok)",
+    Verdict.UYGUN_BELIRSIZLIKSIZ: "Uygun (U yok)", Verdict.UYGUN_DEGIL_BELIRSIZLIKSIZ: "Uygun değil (U yok)",
+    Verdict.SINIR_YOK: "Sınır yok", Verdict.OLCUM_YOK: "Ölçüm yok",
 }
 QUANTITY_TR = {"outer_diameter": "Dış çap", "ovality": "Ovalite"}
 
@@ -213,6 +226,8 @@ class ConformityPanel(QGroupBox):
             return "Biçim: canlı ölçüm yok."
         if shape is None:
             return "Biçim: bu ölçümde hesaplanmadı."
+        if shape.view == "ROTATION":
+            return "Biçim: döndürerek ölçülen ovalite kullanılıyor (ayrıntı aşağıda)."
         if shape.view == "SIDE":
             lon = shape.longitudinal or {}
             rng = lon.get("range_pct")
@@ -244,11 +259,11 @@ class ConformityPanel(QGroupBox):
         self._last_rows = rows
         self.table.setRowCount(len(rows))
         for i, (q, val, lim, verdict, src) in enumerate(rows):
-            for j, text in enumerate((q, val, lim, verdict.label_tr, src)):
+            for j, text in enumerate((q, val, lim, VERDICT_SHORT.get(verdict, verdict.value), src)):
                 it = QTableWidgetItem(text)
                 if j == 3:
                     it.setForeground(QColor(VERDICT_COLORS.get(verdict, "#222222")))
-                    it.setToolTip(verdict.value)
+                    it.setToolTip(verdict.label_tr)
                 self.table.setItem(i, j, it)
 
     def as_dict(self) -> dict[str, Any] | None:
