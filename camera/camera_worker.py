@@ -75,6 +75,9 @@ class CameraWorker(QObject):
         self._fps_window_frames = 0
         # canlı analiz ve kalite ayrı iş parçacığında (AnalysisWorker); burada yalnızca kare önerilir
         self._analysis = analysis
+        # v0.14: mercek bozulması düzeltmesi (calibration.undistort.Undistorter) — None = kapalı
+        self._undistorter = None
+        self._undistort_warned = False
         # kare ortalama
         self._avg_n = 1
         self._recent: deque = deque(maxlen=1)
@@ -173,8 +176,15 @@ class CameraWorker(QObject):
             "frame_average": averaged.as_dict() if averaged is not None else {"n_requested": self._avg_n,
                                                                               "n_used": 1, "notes": []},
             "quality": assess_quality(frame).as_dict(),
+            "undistortion": (self._undistorter.as_dict()
+                             if self._undistorter is not None and self._undistorter.mismatch is None else None),
         }
         self.capture_ready.emit(frame, metadata)
+
+    @pyqtSlot(object)
+    def set_undistorter(self, undistorter) -> None:
+        self._undistorter = undistorter
+        self._undistort_warned = False
 
     @pyqtSlot(bool)
     def request_properties(self, probe_resolutions: bool) -> None:
@@ -248,6 +258,14 @@ class CameraWorker(QObject):
             return
         if frame is None:
             return  # geçici hata; eşik aşılmadı
+        und = self._undistorter
+        if und is not None:
+            frame, applied = und.apply(frame)
+            if not applied and not self._undistort_warned:
+                self._undistort_warned = True
+                self.error.emit("UNDISTORT_SIZE_MISMATCH",
+                                f"Mercek düzeltmesi uygulanmadı: kare {und.mismatch[0]}×{und.mismatch[1]}, "
+                                f"kalibrasyon {und.size[0]}×{und.size[1]} için alınmış.")
 
         now = time.monotonic()
         self._latest_frame = frame
@@ -302,6 +320,7 @@ class CameraController(QObject):
     _req_learn_bg = pyqtSignal(int)
     _req_clear_bg = pyqtSignal()
     _req_reload_detector = pyqtSignal()
+    _req_undistorter = pyqtSignal(object)
 
     # GUI'ye iletilen olaylar
     cameras_found = pyqtSignal(object)
@@ -357,6 +376,7 @@ class CameraController(QObject):
         self._req_ai.connect(an.set_ai_enabled)
         self._req_verifier.connect(an.set_verifier)
         self._req_average.connect(self._worker.set_frame_average)
+        self._req_undistorter.connect(self._worker.set_undistorter)
         an.ai_status.connect(self._on_ai_status)
         self._req_seed.connect(an.set_seed)
         self._req_learn_bg.connect(an.learn_background)
@@ -413,6 +433,10 @@ class CameraController(QObject):
 
     def set_scale(self, scale) -> None:
         self._req_scale.emit(scale)
+
+    def set_undistorter(self, undistorter) -> None:
+        """``calibration.undistort.Undistorter`` veya None. Kareler işçi iş parçacığında düzeltilir."""
+        self._req_undistorter.emit(undistorter)
 
     def rescan_now(self) -> None:
         self._req_rescan.emit()

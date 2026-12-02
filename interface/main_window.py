@@ -57,6 +57,7 @@ from core.errors import ImageSaveError
 from core.image_io import save_png
 from catalog.cable_catalog import Catalog
 from catalog.catalog_db import CatalogDB, open_default_db
+from calibration.record import CalibrationRecord, camera_dict, check_match
 from image_processing.live_diameter import LiveDiameterResult, ScaleCalibration
 from interface.ai_panel import AIPanel
 from interface.analysis_panel import AnalysisPanel
@@ -126,6 +127,13 @@ class MainWindow(QMainWindow):
         self.last_result: LiveDiameterResult | None = None
         self.last_catalog_check: CatalogCheckResult | None = None
         self.scale: ScaleCalibration | None = None
+        # v0.14: kalibrasyon sihirbazı
+        self.calibration_record: CalibrationRecord | None = None
+        self.calibration_dialog = None
+        self._props: CameraProperties | None = None
+        self._last_frame: np.ndarray | None = None
+        self._undistort_preview: tuple | None = None          # (IntrinsicCalibration, kaynak adı)
+        self._undistort_source: str | None = None
         self._candidate_ids: tuple[str, ...] = ()
         self.catalog_db: CatalogDB | None = None
         self.catalog: Catalog | None = None
@@ -286,12 +294,13 @@ class MainWindow(QMainWindow):
         self.state_label = QLabel()
         self.sample_status = QLabel()
         self.scale_status = QLabel("Ölçek: yok")
+        self.undistort_status = QLabel("Mercek düzeltmesi: yok")
         self.ai_status_label = QLabel("AI: —")
         self.fps_label = QLabel("FPS: —")
         self.size_label = QLabel("Kare: —")
         self.quality_status = QLabel("Kalite: —")
         self.statusBar().addWidget(self.state_label, 1)
-        for w in (self.sample_status, self.scale_status, self.ai_status_label, self.quality_status, self.size_label,
+        for w in (self.sample_status, self.scale_status, self.undistort_status, self.ai_status_label, self.quality_status, self.size_label,
                   self.fps_label):
             self.statusBar().addPermanentWidget(w)
 
@@ -396,6 +405,8 @@ class MainWindow(QMainWindow):
         m_meas = mb.addMenu("Ö&lçüm")
         for a in (self.act_live, self.act_rescan, self.act_record):
             m_meas.addAction(a)
+        m_meas.addSeparator()
+        m_meas.addAction("Kalibrasyon…", self.open_calibration)
         m_ai = mb.addMenu("&Yapay Zekâ")
         m_ai.addAction(self.act_label)
         m_ai.addAction("Modeli eğit ve değerlendir", self.ai_panel.start_training)
@@ -552,6 +563,9 @@ class MainWindow(QMainWindow):
             "aynı yüksekliğe koyun, gerçek çapını girin ve ölçeği alın. Bu tek noktalı ölçek doğrulanmış "
             "kalibrasyon değildir; mm sonuçlar TAHMİNİ olarak işaretlenir. Kamera, mesafe veya odak değişirse "
             "ölçeği yeniden alın."), 3, 0, 1, 2)
+        self.calib_button = QPushButton("Kalibrasyon sihirbazı (mercek + pim regresyonu)…")
+        self.calib_button.clicked.connect(lambda: self.open_calibration())
+        sg.addWidget(self.calib_button, 4, 0, 1, 2)
 
         # --- katalog
         self.expected_combo = QComboBox()
@@ -741,6 +755,109 @@ class MainWindow(QMainWindow):
         self.simulation_dialog.show()
         self.simulation_dialog.raise_()
         return self.simulation_dialog
+
+    # ------------------------------------------------- kalibrasyon (v0.14)
+
+    def open_calibration(self):
+        """Kalibrasyon sihirbazı (modsuz). Kayıtlar ``results/kalibrasyon`` klasöründe."""
+        from interface.calibration_dialog import CalibrationDialog
+
+        if self.calibration_dialog is None:
+            d = CalibrationDialog(Path(self.config.paths.results_dir) / "kalibrasyon", parent=self)
+            d.frame_provider = lambda: self._last_frame
+            d.result_provider = lambda: self.last_result
+            d.camera_provider = lambda: camera_dict(self._props) if self._props is not None else None
+            d.undistort_provider = lambda: self._undistort_source
+            d.record_activated.connect(self.activate_calibration)
+            d.record_cleared.connect(self.clear_calibration)
+            d.undistort_preview.connect(self.on_undistort_preview)
+            d.finished.connect(lambda _r: self.on_undistort_preview(None, ""))   # pencere kapanınca önizleme biter
+            d.log.connect(self.log_event)
+            d.set_active(self.calibration_record.calibration_id if self.calibration_record else None)
+            self.calibration_dialog = d
+        self.calibration_dialog.show()
+        self.calibration_dialog.raise_()
+        return self.calibration_dialog
+
+    def activate_calibration(self, rec: CalibrationRecord) -> bool:
+        """Kaydı etkinleştir: kamera uyumu denetlenir; uyumsuzsa mm üretilmez (CALIBRATION_MISMATCH)."""
+        if self._props is None:
+            self.on_error("NO_CAMERA", "Kalibrasyonu etkinleştirmek için kamerayı açın (kamera ayarları "
+                                       "kayıtla karşılaştırılır).")
+            return False
+        status, diffs = check_match(rec, camera_dict(self._props))
+        if diffs:
+            self.on_error(status.value, f"{rec.calibration_id} bu kamera durumuyla uyumsuz: " + "; ".join(diffs)
+                          + ". Etkinleştirilmedi; mm değeri üretilmez.")
+            return False
+        self.calibration_record = rec
+        self.scale = rec.to_scale()
+        self.controller.set_scale(self.scale)
+        self._apply_undistorter()
+        g = rec.regression
+        self.clear_scale_button.setEnabled(True)
+        self.scale_label.setText(
+            f"Kalibrasyon {rec.calibration_id} ({'yan görünüş' if rec.view == 'SIDE' else 'uç kesit'}): "
+            f"D = {format_number(g.a * 1000, 3)} µm/px · D_px {g.b:+.4f} mm; {g.n} pim, artık std "
+            f"{format_number(g.residual_std_mm * 1000, 1)} µm; geçerli aralık {format_number(g.px_range[0], 1)}–"
+            f"{format_number(g.px_range[1], 1)} px. Mercek düzeltmesi: {'var' if rec.intrinsics else 'yok'}.")
+        self.scale_status.setText(f"Ölçek: {rec.calibration_id} (pim regresyonu)")
+        self.log_event(f"Kalibrasyon etkinleştirildi: {rec.calibration_id}")
+        self._hide_banner()
+        if self.calibration_dialog is not None:
+            self.calibration_dialog.set_active(rec.calibration_id)
+        return True
+
+    def clear_calibration(self, reason: str = "") -> None:
+        had = self.calibration_record is not None
+        self.calibration_record = None
+        if self.scale is not None and self.scale.is_validated:
+            self.scale = None
+            self.controller.set_scale(None)
+            self.clear_scale_button.setEnabled(False)
+            self.scale_label.setText("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
+            self.scale_status.setText("Ölçek: yok")
+        self._apply_undistorter()
+        if self.calibration_dialog is not None:
+            self.calibration_dialog.set_active(None)
+        if had:
+            self.log_event("Kalibrasyon devre dışı bırakıldı" + (f": {reason}" if reason else "."))
+
+    def on_undistort_preview(self, calib, source: str) -> None:
+        """Sihirbazda seçilen mercek kalibrasyonunu canlı görüntüye uygula (pimler düzeltilmiş görüntüde ölçülsün)."""
+        new = (calib, source) if calib is not None else None
+        if new is None and self._undistort_preview is None:
+            return
+        self._undistort_preview = new
+        self._apply_undistorter()
+
+    def _apply_undistorter(self) -> None:
+        from calibration.undistort import Undistorter
+
+        und, label = None, "Mercek düzeltmesi: yok"
+        if self._undistort_preview is not None:
+            calib, src = self._undistort_preview
+            und, label = Undistorter(calib, src), f"Mercek düzeltmesi: ÖNİZLEME ({src})"
+        elif self.calibration_record is not None and self.calibration_record.intrinsics is not None:
+            rec = self.calibration_record
+            und, label = Undistorter(rec.intrinsics, rec.calibration_id), f"Mercek düzeltmesi: {rec.calibration_id}"
+        source = und.source_id if und is not None else None
+        if source != self._undistort_source:
+            self.controller.set_undistorter(und)
+            self._undistort_source = source
+            self.log_event(label)
+        self.undistort_status.setText(label)
+
+    def _recheck_calibration(self) -> None:
+        """Kamera özellikleri değişince etkin kalibrasyonu yeniden denetle."""
+        rec = self.calibration_record
+        if rec is None or self._props is None:
+            return
+        _status, diffs = check_match(rec, camera_dict(self._props))
+        if diffs:
+            msg = "Kamera ayarları kalibrasyondan farklı: " + "; ".join(diffs)
+            self.clear_calibration(msg)
+            self._show_banner(msg + ". Kalibrasyon devre dışı bırakıldı; mm değeri üretilmez.", "warning")
 
     def _expected_cores(self) -> int | None:
         eid = self.expected_combo.currentData()
@@ -938,6 +1055,8 @@ class MainWindow(QMainWindow):
         self.on_properties(props)
 
     def on_closed(self) -> None:
+        self._props = None
+        self._last_frame = None
         self.live_view.clear_image()
         self.fps_label.setText("FPS: —")
         self.quality_status.setText("Kalite: —")
@@ -1124,6 +1243,10 @@ class MainWindow(QMainWindow):
                                          sample_text=text, interactive=False)
 
     def on_take_scale(self) -> None:
+        if self.calibration_record is not None:
+            self.on_error("CALIBRATION_ACTIVE", "Pim regresyonlu kalibrasyon etkin. Hızlı ölçek almak için önce "
+                                                "\"Ölçeği sil\" ile kalibrasyonu devre dışı bırakın.")
+            return
         r = self.last_result
         if r is None or r.diameter_px.value is None or r.kind is None:
             self.on_error("NO_MEASUREMENT", "Ölçek almak için çerçevede ölçülmüş bir referans olmalı.")
@@ -1142,6 +1265,9 @@ class MainWindow(QMainWindow):
         self.log_event(f"Hızlı ölçek alındı: {self.scale.calibration_id}, {self.scale.mm_per_px:.6f} mm/px")
 
     def on_clear_scale(self) -> None:
+        if self.calibration_record is not None:
+            self.clear_calibration("kullanıcı ölçeği sildi")
+            return
         self.scale = None
         self.controller.set_scale(None)
         self.clear_scale_button.setEnabled(False)
@@ -1176,6 +1302,7 @@ class MainWindow(QMainWindow):
             self.notifications.publish(n)
 
     def on_frame(self, frame: np.ndarray) -> None:
+        self._last_frame = frame
         self.live_view.show_frame(frame)
 
     def on_capture_ready(self, frame: np.ndarray, metadata: dict) -> None:
@@ -1210,6 +1337,8 @@ class MainWindow(QMainWindow):
         self._set_state(self.state)
 
     def on_properties(self, props: CameraProperties) -> None:
+        self._props = props
+        self._recheck_calibration()
         rows: list[tuple[str, str, str]] = [
             ("Kamera kimliği", props.camera_id, "Geçici (indeks tabanlı)"),
             ("Arka uç", props.backend_name, "Okundu"),
@@ -1262,6 +1391,8 @@ class MainWindow(QMainWindow):
         self.analysis_panel.wait_idle(15000)     # arka plandaki analiz bitmeden pencere yok edilmesin
         if getattr(self, "batch_dialog", None) is not None:
             self.batch_dialog.close()            # çalışan toplu işi durdurur
+        if self.calibration_dialog is not None:
+            self.calibration_dialog.shutdown()   # mercek hesabı bitmeden pencere yok edilmesin
         self.workspace.close()
         super().closeEvent(event)
 

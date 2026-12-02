@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from calibration.intrinsics import IntrinsicCalibration
 from calibration.scale import PinRegression
@@ -94,3 +95,30 @@ def check_match(record: CalibrationRecord, camera: dict, view: str | None = None
         if not (math.isfinite(a) and math.isfinite(b)) or abs(a - b) > tol:
             diffs.append(f"{prop}: şimdi {a}, kalibrasyonda {b}")
     return (MeasurementStatus.CALIBRATION_MISMATCH if diffs else MeasurementStatus.OK), diffs
+
+
+def camera_dict(props: Any) -> dict:
+    """``camera.camera_manager.CameraProperties`` → kayıt ve ``check_match`` için kamera sözlüğü."""
+    out: dict[str, Any] = {"camera_id": getattr(props, "camera_id", None),
+                           "backend": getattr(props, "backend_name", None),
+                           "width": getattr(props, "frame_width", None), "height": getattr(props, "frame_height", None),
+                           "properties": {}}
+    for key in CRITICAL_PROPERTIES:
+        r = props.get(key) if hasattr(props, "get") else None
+        v = getattr(r, "value", None) if r is not None else None
+        if v is not None and math.isfinite(v):
+            out["properties"][key] = float(v)
+    return out
+
+
+def list_records(folder: str | Path) -> list[CalibrationRecord]:
+    """Klasördeki ``KAL-*.json`` kayıtları (en yeni önce). Okunamayan dosya atlanır."""
+    out = []
+    for p in sorted(Path(folder).glob("KAL-*.json"), reverse=True):
+        try:
+            out.append(CalibrationRecord.load(p))
+        except (OSError, ValueError, KeyError) as exc:
+            import logging
+
+            logging.getLogger(__name__).warning("Kalibrasyon kaydı okunamadı %s: %s", p, exc)
+    return out
