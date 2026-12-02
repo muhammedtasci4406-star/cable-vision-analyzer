@@ -89,6 +89,12 @@
 * `training/classifier.py` (torch yalnız eğitimde): ONNX'e normalizasyon+softmax gömülü, YOLO cls girişiyle aynı.
 * `ai/anomaly.py`: PatchCore-lite, çıktı yalnız "anormal bölge" (kusur türü adlandırma yok).
 
+## v0.13 (02.12.2026): Aşama 6 (katalog şeması v2)
+* `docs/V013_KATALOG_SEMA_V2.md`. Şema 2: kalınlıklar, ekran/sargı türü, ovalite sınırı, IEC madde referansı
+  (metin kopyalama yok), alan bazlı kaynak. Eski DB açılınca `.v1.bak` + ALTER TABLE; veri silinmez.
+* `catalog/compare.py`: uygunluk yalnız kaynaktaki sınırla (min/maks, ovality_max_pct); yaklaşık değer → SINIR_YOK.
+  Eşleştirme toleransını şartname gibi kullanma. Karar U (k=2) ile: UYGUN / UYGUN_DEGIL / BELIRSIZ.
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
 `measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/`, `dataset_tools/`, `training/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
@@ -99,4 +105,5 @@
 * Simülasyon: `python -m tools.simulate --hepsi --pdf s.pdf`, tarama `--tarama 60`
 * Kamera teşhis: `python -m tools.camera_probe`
 * Veri seti: `python -m tools.dataset_qc dataset --olustur|--kaydet|--bol 0.3`; CVAT: `python -m tools.cvat_to_yolo a.xml --gorev cable_seg`
+* Katalog: `python -m tools.catalog_io <db> --disari k.json|--iceri k.csv|--kapsama`
 * Kalibrasyon: `python -m tools.calibrate ic|pim ...`; sınıflandırıcı: `python -m tools.train_classifier dataset ...`

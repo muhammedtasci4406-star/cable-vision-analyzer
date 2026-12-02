@@ -151,11 +151,38 @@ FIELDS: tuple[tuple[str, str, str], ...] = (
     ("record_date", "Kayıt tarihi", "text"),
     ("verification", "Doğrulama durumu", "text"),
     ("notes", "Notlar", "text"),
+    # --- şema v2 (Aşama 6, 02.12.2026) — hepsi isteğe bağlı; kaynakta yoksa boş (VERİ YOK) ---
+    ("insulation_thickness_mm", "Yalıtım kalınlığı nominal (mm)", "real"),
+    ("sheath_thickness_mm", "Kılıf kalınlığı nominal (mm)", "real"),
+    ("screen_type", "Ekran türü", "text"),
+    ("winding_type", "Sargı / örgü türü", "text"),
+    ("ovality_max_pct", "İzin verilen ovalite maks (%)", "real"),
+    ("iec_reference", "IEC / TS referansı (madde no)", "text"),
+    ("field_sources", "Alan bazlı kaynaklar (JSON)", "text"),
 )
 FIELD_NAMES = tuple(f[0] for f in FIELDS)
 FIELD_LABELS = {f[0]: f[1] for f in FIELDS}
 LABEL_TO_FIELD = {f[1]: f[0] for f in FIELDS}
 FIELD_TYPES = {f[0]: f[2] for f in FIELDS}
 DIMENSION_FIELDS = ("cross_section_mm2", "conductor_diameter_mm", "core_count", "core_outer_diameter_mm",
-                    "outer_diameter_mm", "outer_diameter_min_mm", "outer_diameter_max_mm")
+                    "outer_diameter_mm", "outer_diameter_min_mm", "outer_diameter_max_mm",
+                    "insulation_thickness_mm", "sheath_thickness_mm", "ovality_max_pct")
+V2_FIELDS = ("insulation_thickness_mm", "sheath_thickness_mm", "screen_type", "winding_type", "ovality_max_pct",
+             "iec_reference", "field_sources")
+
+
+class ScreenType(str, Enum):
+    """Ekran yapısı (kaynak belgede yazdığı gibi seçilir; bilinmiyorsa boş)."""
+
+    YOK = "YOK"
+    BAKIR_TEL = "BAKIR_TEL"           # bakır tel ekran (konsantrik)
+    BAKIR_BANT = "BAKIR_BANT"
+    TEL_VE_BANT = "TEL_VE_BANT"
+    ORGU = "ORGU"                     # örgü ekran
+    FOLYO = "FOLYO"                   # Al/PET folyo
+    FOLYO_VE_ORGU = "FOLYO_VE_ORGU"
+
+
+# Standart metni kopyalanmaz: referans alanı yalnızca belge + madde numarası / başlık taşır.
+IEC_REFERENCE_MAX_CHARS = 160
 SOURCE_FIELDS = ("manufacturer", "manufacturer_doc", "data_source")

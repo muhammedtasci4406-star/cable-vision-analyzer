@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import csv
 import datetime as _dt
+import json
+import logging
 import os
+import shutil
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -27,6 +30,7 @@ from catalog.cable_catalog import Catalog, CatalogEntry
 from catalog.schema import (
     DIMENSION_FIELDS,
     FAMILIES,
+    IEC_REFERENCE_MAX_CHARS,
     FIELD_LABELS,
     FIELD_NAMES,
     FIELD_TYPES,
@@ -35,10 +39,14 @@ from catalog.schema import (
     VERI_YOK,
     DiameterKind,
     MainCategory,
+    ScreenType,
     Verification,
 )
 
-SCHEMA_VERSION = 1
+log = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 2                          # v2 (Aşama 6): yapı alanları, IEC referansı, alan bazlı kaynak
+JSON_FORMAT = "cable-vision-catalog"
 DATA_DIR = Path(__file__).resolve().parent / "data"
 SEED_DIR = DATA_DIR / "kaynakli"            # üretici föylerinden aktarılan CSV'ler (git'te)
 
@@ -109,7 +117,7 @@ def normalize_record(raw: dict[str, Any]) -> dict[str, Any]:
         if kind in ("real", "int"):
             rec[key] = _parse_number(v, kind)
         else:
-            s = "" if v is None else str(v).strip()
+            s = "" if v is None else (json.dumps(v, ensure_ascii=False) if isinstance(v, dict) else str(v).strip())
             rec[key] = None if s in ("", VERI_YOK) else s
     for name in FIELD_NAMES:
         rec.setdefault(name, None)
@@ -137,6 +145,7 @@ def normalize_record(raw: dict[str, Any]) -> dict[str, Any]:
         raise CatalogDataError(f"{rec['cable_name']}: dış çap min/maks aralığının dışında")
     if rec["outer_diameter_kind"]:
         DiameterKind(rec["outer_diameter_kind"])
+    _validate_v2(rec)
     rec["verification"] = Verification(rec["verification"] or Verification.KAYNAKTAN_AKTARILDI).value
     if not rec["record_date"]:
         rec["record_date"] = _dt.date.today().isoformat()
@@ -144,6 +153,38 @@ def normalize_record(raw: dict[str, Any]) -> dict[str, Any]:
         rec["id"] = make_id(rec["manufacturer"] or "URETICISIZ", rec["family"],
                             rec["construction"] or rec["cable_name"], rec["rated_voltage"] or "")
     return rec
+
+
+def _validate_v2(rec: dict[str, Any]) -> None:
+    name = rec["cable_name"]
+    if rec["ovality_max_pct"] is not None and rec["ovality_max_pct"] >= 100:
+        raise CatalogDataError(f"{name}: ovalite sınırı % cinsinden ve 100'den küçük olmalı")
+    if rec["screen_type"]:
+        try:
+            rec["screen_type"] = ScreenType(rec["screen_type"]).value
+        except ValueError as exc:
+            raise CatalogDataError(f"{name}: ekran türü {[e.value for e in ScreenType]} içinden olmalı") from exc
+    if rec["winding_type"]:
+        from core.types import WindingClass
+
+        try:
+            rec["winding_type"] = WindingClass(rec["winding_type"]).value
+        except ValueError as exc:
+            raise CatalogDataError(f"{name}: sargı türü {[e.value for e in WindingClass]} içinden olmalı") from exc
+    ref = rec["iec_reference"]
+    if ref and len(ref) > IEC_REFERENCE_MAX_CHARS:
+        raise CatalogDataError(f"{name}: IEC referansı yalnızca belge ve madde numarası olmalı "
+                               f"(≤ {IEC_REFERENCE_MAX_CHARS} karakter); standart metni kataloğa kopyalanmaz")
+    fs = rec["field_sources"]
+    if fs:
+        try:
+            d = json.loads(fs) if isinstance(fs, str) else fs
+        except ValueError as exc:
+            raise CatalogDataError(f"{name}: alan bazlı kaynaklar geçerli JSON değil") from exc
+        if not isinstance(d, dict) or not all(k in FIELD_NAMES and isinstance(v, str) and v.strip()
+                                              for k, v in d.items()):
+            raise CatalogDataError(f"{name}: alan bazlı kaynaklar {{alan_adı: kaynak}} biçiminde olmalı")
+        rec["field_sources"] = json.dumps(d, ensure_ascii=False, sort_keys=True)
 
 
 class CatalogDB:
@@ -161,6 +202,7 @@ class CatalogDB:
         for name in FIELD_NAMES:
             t = {"text": "TEXT", "real": "REAL", "int": "INTEGER"}[FIELD_TYPES[name]]
             cols.append(f"{name} {t}" + (" PRIMARY KEY" if name == "id" else ""))
+        self._migrate()
         with self.conn:
             self.conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
             self.conn.execute(
@@ -173,6 +215,35 @@ class CatalogDB:
             self.conn.executemany(
                 "INSERT OR IGNORE INTO family VALUES (?, ?, ?, ?, ?)",
                 [(f.code, f.alt_names, f.main_category.value, f.sub_category, f.note) for f in FAMILIES])
+
+    def _migrate(self) -> None:
+        """Eski şemalı veritabanına yeni sütunları ekler (veri silinmez). Dosya veritabanında önce
+        ``<ad>.v<eski>.bak`` yedeği alınır."""
+        has_product = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='product'").fetchone()
+        if not has_product:
+            return
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(product)")}
+        missing = [n for n in FIELD_NAMES if n not in cols]
+        if not missing:
+            return
+        old = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        old_v = old["value"] if old else "?"
+        if self.path != ":memory:":
+            bak = Path(f"{self.path}.v{old_v}.bak")
+            if not bak.exists():
+                self.conn.commit()
+                shutil.copy2(self.path, bak)
+                log.info("Katalog şeması %s → %s: yedek %s", old_v, SCHEMA_VERSION, bak)
+        with self.conn:
+            for n in missing:
+                t = {"text": "TEXT", "real": "REAL", "int": "INTEGER"}[FIELD_TYPES[n]]
+                self.conn.execute(f"ALTER TABLE product ADD COLUMN {n} {t}")
+            self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('migrated_from', ?)", (str(old_v),))
+
+    def schema_version(self) -> int:
+        r = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        return int(r["value"]) if r else 0
 
     def close(self) -> None:
         self.conn.close()
@@ -334,6 +405,43 @@ class CatalogDB:
         rows = [dict(zip(header, r)) for r in it if any(v is not None for v in r)]
         wb.close()
         return self.upsert_many(rows)
+
+    def export_json(self, path: str | os.PathLike[str]) -> Path:
+        """Makine okunur dışa aktarım: boş alan ``null`` (CSV'deki "VERİ YOK" yerine)."""
+        path = Path(path)
+        products = []
+        for p in self.products():
+            d = dict(p.data)
+            if d.get("field_sources"):
+                d["field_sources"] = json.loads(d["field_sources"])
+            products.append(d)
+        doc = {"format": JSON_FORMAT, "schema_version": SCHEMA_VERSION,
+               "exported": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+               "note": "Yalnızca kaynaklı kayıtlar. null = kaynakta veri yok (VERİ YOK).",
+               "fields": {n: {"label": FIELD_LABELS[n], "type": FIELD_TYPES[n]} for n in FIELD_NAMES},
+               "families": self.families(), "products": products}
+        path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        return path
+
+    def import_json(self, path: str | os.PathLike[str]) -> tuple[int, list[str]]:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or doc.get("format") != JSON_FORMAT:
+            raise CatalogDataError(f"Bu bir katalog JSON dosyası değil (format ≠ {JSON_FORMAT})")
+        v = int(doc.get("schema_version", 0))
+        if v < 1 or v > SCHEMA_VERSION:
+            raise CatalogDataError(f"Desteklenmeyen şema sürümü {v} (bu program ≤ {SCHEMA_VERSION})")
+        known = {f["code"] for f in self.families()}
+        for f in doc.get("families", []):
+            if f.get("code") not in known:
+                try:
+                    cat = MainCategory(f["main_category"]).value
+                except (KeyError, ValueError) as exc:
+                    raise CatalogDataError(f"Aile {f.get('code')}: geçersiz kategori") from exc
+                with self.conn:
+                    self.conn.execute("INSERT INTO family VALUES (?, ?, ?, ?, ?)",
+                                      (f["code"], f.get("alt_names", ""), cat, f.get("sub_category", ""),
+                                       f.get("note", "")))
+        return self.upsert_many(doc.get("products", []))
 
     def load_seed(self, seed_dir: str | os.PathLike[str] = SEED_DIR) -> tuple[int, list[str]]:
         total, errors = 0, []
