@@ -26,7 +26,8 @@ from core.status import MeasurementStatus
 UNIT_MM = "mm"
 UNIT_PX = "px"
 UNIT_DEG = "deg"
-ALLOWED_UNITS = {UNIT_MM, UNIT_PX, UNIT_DEG, ""}
+UNIT_PCT = "%"          # v0.12: oran (ovalite yüzdesi)
+ALLOWED_UNITS = {UNIT_MM, UNIT_PX, UNIT_DEG, UNIT_PCT, ""}
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,10 @@ class WindingClass(str, Enum):
     PARALLEL_RING = "PARALLEL_RING"     # eksene dik halkalar (α≈90°)
     CROSS_WOUND = "CROSS_WOUND"
     BRAIDED = "BRAIDED"
+    # v0.12: yalnızca eğitilmiş model önerebilir (klasik FFT sınıflandırıcı bu sınıfları üretmez)
+    TWISTED_PAIR = "TWISTED_PAIR"       # bükümlü çift (iki damar birbirine sarılı)
+    CONCENTRIC = "CONCENTRIC"           # konsantrik iletken / ekran telleri (tek kat, uzun adım)
+    FOIL_SHIELD = "FOIL_SHIELD"         # folyo ekran (düz, parlak yüzey; periyodik desen yok)
     UNKNOWN = "UNKNOWN"
 
 

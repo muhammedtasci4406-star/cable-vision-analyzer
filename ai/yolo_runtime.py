@@ -403,9 +403,10 @@ def winding_assist(frame: np.ndarray, min_score: float = 0.6) -> dict:
     """Sargı analizine YOLO yardımı: kablo konumu (maske) + sargı türü önerisi.
 
     Dönüş: ``{"geometry": ((cx, cy), açı°, çap px) | None, "detection_score": float | None,
-    "cls": (sınıf, skor, ilk3) | None, "note_tr": str}``. Modeller yoksa alanlar None kalır.
+    "cls": (sınıf, skor, ilk3) | None, "decision": ClassificationResult | None (eşik + fark kuralı,
+    ``winding.decision``), "note_tr": str}``. Modeller yoksa alanlar None kalır.
     """
-    out: dict = {"geometry": None, "detection_score": None, "cls": None, "note_tr": ""}
+    out: dict = {"geometry": None, "detection_score": None, "cls": None, "decision": None, "note_tr": ""}
     seg = get_cable_segmenter()
     if seg.available:
         try:
@@ -423,11 +424,20 @@ def winding_assist(frame: np.ndarray, min_score: float = 0.6) -> dict:
         except Exception as exc:
             log.error("YOLO sınıflandırma hatası: %s", exc)
     if out["cls"] is not None:
-        lab, sc, _ = out["cls"]
-        out["note_tr"] = (f"YOLO11 sargı türü önerisi: {CLASS_LABEL_TR.get(lab, lab)} (model skoru {sc:.2f}; kalibre "
-                          "edilmemiş, olasılık değil; model yalnızca sentetik veriyle eğitildi)")
+        from core.types import WindingClass
+        from winding.decision import decide
+
+        lab, sc, top = out["cls"]
+        out["decision"] = decide(top, method="YOLO11-cls")
+        if out["decision"].label is WindingClass.UNKNOWN:
+            out["note_tr"] = (f"YOLO11 kararsız (ilk öneri {CLASS_LABEL_TR.get(lab, lab)}, skor {sc:.2f}): "
+                              "sınıf BELİRSİZ bırakıldı")
+        else:
+            out["note_tr"] = (f"YOLO11 sargı türü önerisi: {CLASS_LABEL_TR.get(lab, lab)} (model skoru {sc:.2f}; "
+                              "kalibre edilmemiş, olasılık değil; model yalnızca sentetik veriyle eğitildi)")
     return out
 
 
 CLASS_LABEL_TR = {"PLAIN": "Sargı görünmüyor (düz kılıf)", "SPIRAL": "Spiral", "PARALLEL_AXIAL": "Paralel (eksenel)",
-                  "PARALLEL_RING": "Paralel (halka)", "CROSS_WOUND": "Çapraz sarım", "BRAIDED": "Örgü"}
+                  "PARALLEL_RING": "Paralel (halka)", "CROSS_WOUND": "Çapraz sarım", "BRAIDED": "Örgü",
+                  "TWISTED_PAIR": "Bükümlü çift", "CONCENTRIC": "Konsantrik teller", "FOIL_SHIELD": "Folyo ekran"}

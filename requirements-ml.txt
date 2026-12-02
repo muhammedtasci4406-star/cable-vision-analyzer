@@ -7,6 +7,9 @@
 torch>=2.4
 onnx>=1.16
 #
+# v0.12 sınıflandırıcı eğitimi (tools/train_classifier.py) ve PatchCore-lite (TorchvisionExtractor):
+torchvision>=0.19
+#
 # v0.10 YOLO11 eğitimi (tools/train_yolo.py):
 #   pip install ultralytics>=8.3
 #   pip uninstall -y opencv-python && pip install --force-reinstall --no-deps opencv-python-headless

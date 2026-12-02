@@ -3,6 +3,14 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.12 (02.12.2026):** **Kalibrasyon modülü** (satranç tahtasıyla mercek bozulması, en az 3 pimle
+ölçek regresyonu, belirsizlik bütçesi, kamera ayarı değişince ölçümü durduran kalibrasyon kaydı;
+`python -m tools.calibrate`), uç kesitte **ovalite**, sargıda 3 yeni sınıf (bükümlü çift, konsantrik, folyo) ve
+düşük güvende **BELİRSİZ** kararı, ResNet18 / MobileNetV3 **eğitim ve karşılaştırma** altyapısı
+(`python -m tools.train_classifier`), **PatchCore-lite** anomali tespiti (yalnızca "anormal bölge").
+Hepsi sentetik verilerle test edildi; gerçek doğruluk kullanıcı verisiyle doğrulanmalı.
+Ayrıntı: `docs/V012_KALIBRASYON_VE_MODELLER.md`.
+
 **v0.11 (02.12.2026):** Analiz sekmesi artık arka planda çalışır (arayüz donmaz); YOLO modelleri sınıf
 listesi (.json) olmadan yüklenmez; NVIDIA GPU varsa ONNX çıkarımı CUDA'da, yoksa CPU'da. Gerçek veri için
 **veri seti altyapısı**: klasör yapısı, görüntü manifesti (gerçek/sentetik/harici ayrımı), kalite kontrolü,
@@ -93,6 +101,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
 * `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `docs/V012_KALIBRASYON_VE_MODELLER.md` — v0.12: kalibrasyon, ovalite, sargı BELİRSİZ kararı, sınıflandırıcı eğitimi, PatchCore-lite
 * `docs/V011_VERI_SETI_VE_EGITIM.md` — v0.11: P0 düzeltmeleri, veri seti yapısı, kalite kontrolü, bölme, CVAT, augmentation, model kaydı
 * `docs/V010_YOLO_VE_SIMULASYON.md` — v0.10: YOLO11 segmentasyon + sargı sınıflandırıcı, simülasyon, sentetik sonuçlar, lisans notu
 * `docs/V09_OGRENILMIS_DEDEKTOR.md` — v0.9: hazır ONNX dedektör (sentetik), başarımı, kendi karelerinizle eğitim

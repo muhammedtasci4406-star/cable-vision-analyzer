@@ -79,6 +79,16 @@
   işlem yasak, sargı yamasında 90° döndürme yasak.
 * `training/registry`: model durumu EGITILMEDI/ADAY/DOGRULANDI; DOGRULANDI kurallarını gevşetme.
 
+## v0.12 (02.12.2026): Aşama 5 (kalibrasyon, ovalite, sargı kararı, sınıflandırıcı, anomali)
+* Ayrıntı `docs/V012_KALIBRASYON_VE_MODELLER.md`. Tüm doğrulama sentetik; gerçek doğruluk iddiası yazma.
+* `calibration/`: iç parametre (satranç), pim regresyonu D=a·px+b, GUM bütçesi (eksik bileşen 0 sayılmaz),
+  kayıt + `check_match` (uyuşmazlıkta mm yok). `ScaleCalibration.offset_mm/regression` + `convert()`.
+  Sargı/kesit hâlâ yalnız `mm_per_px` kullanır (b uygulanmaz) — bilinen sınır.
+* `diameter/shape.py`: ovalite yalnız uç kesitte ve dik fikstür doğrulanınca OK; yan görünüşte NOT_APPLICABLE.
+* `winding/decision.py`: eşik + fark → UNKNOWN; PLAIN sargı sınıfı değil. Yeni enum değerleri yalnız modelden.
+* `training/classifier.py` (torch yalnız eğitimde): ONNX'e normalizasyon+softmax gömülü, YOLO cls girişiyle aynı.
+* `ai/anomaly.py`: PatchCore-lite, çıktı yalnız "anormal bölge" (kusur türü adlandırma yok).
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
 `measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/`, `dataset_tools/`, `training/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
@@ -89,3 +99,4 @@
 * Simülasyon: `python -m tools.simulate --hepsi --pdf s.pdf`, tarama `--tarama 60`
 * Kamera teşhis: `python -m tools.camera_probe`
 * Veri seti: `python -m tools.dataset_qc dataset --olustur|--kaydet|--bol 0.3`; CVAT: `python -m tools.cvat_to_yolo a.xml --gorev cable_seg`
+* Kalibrasyon: `python -m tools.calibrate ic|pim ...`; sınıflandırıcı: `python -m tools.train_classifier dataset ...`

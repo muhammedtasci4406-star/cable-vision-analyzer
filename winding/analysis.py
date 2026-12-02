@@ -62,6 +62,9 @@ CLASS_TR = {
     WindingClass.PARALLEL_RING: "Paralel (eksene dik halkalar)",
     WindingClass.CROSS_WOUND: "Çapraz sarım (iki kat, ters yönlü)",
     WindingClass.BRAIDED: "Örgü (altlı-üstlü)",
+    WindingClass.TWISTED_PAIR: "Bükümlü çift",
+    WindingClass.CONCENTRIC: "Konsantrik teller",
+    WindingClass.FOIL_SHIELD: "Folyo ekran",
     WindingClass.UNKNOWN: "Belirsiz",
 }
 

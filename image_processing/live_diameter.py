@@ -24,6 +24,7 @@ doğrulanmış bir kalibrasyon değildir; bu yüzden mm sonucu en fazla
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass, field
@@ -37,6 +38,8 @@ import numpy as np
 from core.status import MeasurementStatus
 from core.types import UNIT_MM, UNIT_PX, MeasuredValue
 from image_processing.round_detector import RoundObject, RoundTracker, detect_round_objects
+
+log = logging.getLogger(__name__)
 
 COVERAGE_K = 2.0
 MIN_CONTRAST = 20.0           # gri seviye; altında kenar güvenilmez
@@ -86,6 +89,9 @@ class ScaleCalibration:
     reference_mm: float | None = None
     reference_px: float | None = None
     created: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec="seconds"))
+    # v0.11: pim regresyonu D_mm = mm_per_px·D_px + offset_mm (calibration.scale.PinRegression.as_dict)
+    offset_mm: float = 0.0
+    regression: dict | None = None
 
     @property
     def is_validated(self) -> bool:
@@ -109,8 +115,17 @@ class ScaleCalibration:
             "mm_per_px": self.mm_per_px, "calibration_id": self.calibration_id,
             "kind": self.kind.value, "method": self.method,
             "reference_mm": self.reference_mm, "reference_px": self.reference_px,
-            "created": self.created,
+            "created": self.created, "offset_mm": self.offset_mm, "regression": self.regression,
         }
+
+    def convert(self, d_px: float, u_px: float | None) -> tuple[float, float | None, list[str]]:
+        """px → mm. Regresyon varsa parametre kovaryansı da belirsizliğe katılır."""
+        if self.regression is not None:
+            from calibration.scale import PinRegression
+
+            return PinRegression.from_dict(self.regression).predict(d_px, u_px)
+        u = u_px * self.mm_per_px if u_px is not None else None
+        return d_px * self.mm_per_px + self.offset_mm, u, []
 
 
 @dataclass(frozen=True)
@@ -144,6 +159,7 @@ class LiveDiameterResult:
     candidates: tuple[tuple[str, str, float], ...] = ()   # (yöntem, görünüş, çap px) tüm adaylar
     seed: tuple[float, float] | None = None         # kullanıcının tıkladığı nokta (tam kare)
     track: dict[str, float] = field(default_factory=dict)   # kareler arası takip istatistikleri
+    shape: Any = None                               # v0.12: diameter.shape.ShapeResult (ovalite / boyuna değişim)
 
     def as_dict(self) -> dict[str, Any]:
         def mv(v: MeasuredValue) -> dict[str, Any]:
@@ -171,6 +187,7 @@ class LiveDiameterResult:
             "method": self.method, "votes": list(self.votes),
             "candidates": [list(c) for c in self.candidates],
             "seed": list(self.seed) if self.seed else None, "track": dict(self.track),
+            "shape": self.shape.as_dict() if self.shape is not None else None,
         }
 
 
@@ -306,6 +323,7 @@ def _round_result(roi: Roi, objs, scale, t0, full_scan: bool, next_s) -> LiveDia
         ellipse=((ex + ox, ey + oy), (o.outer.major, o.outer.minor), o.outer.angle_deg),
         full_scan=full_scan, next_scan_s=next_s,
         ai_used=any("AI" in src for src in o.sources),
+        shape=_shape_round(o.outer.points, scale),
     )
 
 
@@ -386,7 +404,27 @@ def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0, seg=None, profile
         axis_angle_deg=res.get("angle"), stats_px=res["stats"], circularity=circularity,
         contrast=contrast, warnings=tuple(warnings),
         processing_ms=(time.perf_counter() - t0) * 1000.0,
+        shape=(_shape_round(res["points"], scale) if kind is ShapeKind.ROUND else _shape_side(res["stats"], scale)),
     )
+
+
+def _shape_round(points, scale):
+    """Biçim ölçüsü ek bilgidir: hata canlı ölçümü bozmamalı."""
+    try:
+        from diameter.shape import round_shape
+        return round_shape(points, scale)
+    except Exception:  # noqa: BLE001
+        log.exception("Biçim (ovalite) hesabı başarısız")
+        return None
+
+
+def _shape_side(stats, scale):
+    try:
+        from diameter.shape import side_shape
+        return side_shape(stats, scale)
+    except Exception:  # noqa: BLE001
+        log.exception("Boyuna çap değişimi hesabı başarısız")
+        return None
 
 
 def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind) -> MeasuredValue:
@@ -401,15 +439,21 @@ def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind) 
         return MeasuredValue.not_measured(
             MeasurementStatus.CALIBRATION_MISMATCH, d_px.method,
             note=f"Ölçek {scale.kind.label_tr} için alınmış; {kind.label_tr} için geçerli değil.")
-    k = scale.mm_per_px
     status = d_px.status if scale.is_validated else MeasurementStatus.LOW_CONFIDENCE
     notes = list(d_px.notes)
     if not scale.is_validated:
         notes.append("TAHMİNİ: tek referanslı hızlı ölçek; doğrulanmış kalibrasyon değildir. "
                      "Ölçek belirsizliği ve mesafe değişimi dahil değildir.")
-    u = d_px.std_uncertainty * k if d_px.std_uncertainty is not None else None
+    value, u, extra = scale.convert(d_px.value, d_px.std_uncertainty)
+    if extra:
+        notes += extra
+        if status is MeasurementStatus.OK:
+            status = MeasurementStatus.LOW_CONFIDENCE      # kalibrasyon aralığı dışı
+    if scale.regression is not None:
+        notes.append("Belirsizlik: pim regresyonu + kenar tekrarlanabilirliği. Perspektif, konum ve sıcaklık "
+                     "bileşenleri dahil değildir (calibration.budget ile ayrıca hesaplanır).")
     return MeasuredValue(
-        value=d_px.value * k, unit=UNIT_MM, status=status, method=d_px.method,
+        value=value, unit=UNIT_MM, status=status, method=d_px.method,
         std_uncertainty=u, expanded_uncertainty=(COVERAGE_K * u if u is not None else None),
         coverage_factor=(COVERAGE_K if u is not None else None), n_samples=d_px.n_samples,
         calibration_id=scale.calibration_id, notes=tuple(notes),
