@@ -136,6 +136,8 @@ class ModelWorkshop(QDialog):
         self.confirm: Callable[[str], bool] = self._ask                 # testlerde değiştirilebilir
         self.anomaly_model = None
         self.anomaly_result = None
+        self.anomaly_frame = None                                       # sonucun ait olduğu kare (kimlik karşılaştırması)
+        self.anomaly_overlay = None
         self._stop = False
         self._runner = TaskRunner(self)
         self._runner.finished.connect(self._on_done)
@@ -629,10 +631,20 @@ class ModelWorkshop(QDialog):
         from ai.anomaly import draw_anomaly_overlay
 
         frame, r = res
-        self.anomaly_result = r
+        self.anomaly_result, self.anomaly_frame = r, frame
         verdict = ("karar yok (eşik yok)" if r.is_anomalous is None else
                    f"{len(r.regions)} anormal bölge" if r.is_anomalous else "anormal bölge bulunmadı")
         thr = f"{r.threshold:.4f}" if r.threshold is not None else "—"
         text = f"Anomali: skor {r.image_score:.4f} / eşik {thr} — {verdict}"
         self.an_out.appendPlainText(text + "\n" + "\n".join(r.notes))
-        self.overlay_ready.emit(draw_anomaly_overlay(frame, r), text + " (düşük güven)")
+        self.anomaly_overlay = draw_anomaly_overlay(frame, r)
+        self.overlay_ready.emit(self.anomaly_overlay, text + " (düşük güven)")
+
+    def anomaly_record_for(self, frame) -> dict | None:
+        """Ölçüm kaydı için: sonuç bu kareye aitse özet (model ve eşik bilgisiyle), değilse None."""
+        if self.anomaly_result is None or frame is None or self.anomaly_frame is not frame:
+            return None
+        m = self.anomaly_model.meta if self.anomaly_model is not None else {}
+        return dict(self.anomaly_result.as_dict(), model=self.an_combo.currentText() or None,
+                    method=m.get("method", "PatchCore-lite"), extractor=(m.get("extractor") or {}).get("name"),
+                    n_train_images=m.get("n_train_images"))

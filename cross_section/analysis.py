@@ -148,9 +148,19 @@ class CrossSectionResult:
 # ---------------------------------------------------------------------------
 
 def _to_unit(px_value: float | None, u_px: float | None, k: float | None, scale_id: str | None, method: str,
-             status: MeasurementStatus = MeasurementStatus.LOW_CONFIDENCE) -> MeasuredValue:
+             status: MeasurementStatus = MeasurementStatus.LOW_CONFIDENCE, scale=None) -> MeasuredValue:
+    """px → mm. ``scale`` (``ScaleCalibration``) verilirse mutlak çap ``scale.convert`` ile çevrilir: pim
+    regresyonunun sabit terimi b ve parametre belirsizliği dahil (v0.15)."""
     if px_value is None:
         return MeasuredValue.not_measured(MeasurementStatus.NOT_VISIBLE, method, unit=UNIT_PX)
+    if scale is not None:
+        v, u, extra = scale.convert(px_value, u_px)
+        note = (f"Pim regresyonu ({scale.calibration_id}); kesit/damar yöntemi gerçek numuneyle doğrulanmadı"
+                if scale.is_validated else "TAHMİNİ: tek referanslı hızlı ölçek; doğrulanmış kalibrasyon değildir.")
+        return MeasuredValue(v, UNIT_MM, MeasurementStatus.LOW_CONFIDENCE, method, std_uncertainty=u,
+                             expanded_uncertainty=None if u is None else COVERAGE_K * u,
+                             coverage_factor=None if u is None else COVERAGE_K, calibration_id=scale.calibration_id,
+                             notes=(note, *extra))
     if k is None:
         return MeasuredValue(px_value, UNIT_PX, status, method, std_uncertainty=u_px,
                              expanded_uncertainty=None if u_px is None else COVERAGE_K * u_px,
@@ -223,8 +233,13 @@ def _expand(grad, o: RoundObject, lo: float, hi: float, limit_r: float | None = 
 
 
 def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, scale_id: str | None = None,
-                          catalog=None, expected_cores: int | None = None) -> CrossSectionResult:
-    """``image`` BGR (renk için) veya gri. ``catalog``: ``catalog.cable_catalog.Catalog`` (isteğe bağlı)."""
+                          catalog=None, expected_cores: int | None = None, scale=None) -> CrossSectionResult:
+    """``image`` BGR (renk için) veya gri. ``catalog``: ``catalog.cable_catalog.Catalog`` (isteğe bağlı).
+
+    ``scale``: ``ScaleCalibration`` (v0.15). Verilirse ``mm_per_px``/``scale_id`` ondan alınır ve çaplar
+    regresyonla (D = a·px + b) çevrilir. Verilmezse eski davranış (yalnızca a)."""
+    if scale is not None:
+        mm_per_px, scale_id = scale.mm_per_px, scale.calibration_id
     t0 = time.perf_counter()
     bgr = image if image.ndim == 3 else cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -264,7 +279,7 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
     if ring_out.size and abs(float(np.median(ring_out)) - float(np.median(border))) > 8:
         warnings.append("Dış sınırın dışında zeminden farklı bir katman var: dış kılıf zeminle düşük kontrastlı "
                         "olabilir, bulunan dış çap küçük çıkabilir. Kesiti açık renkli düz bir zemine koyun.")
-    od = _to_unit(D, _fit_u(outer.outer), mm_per_px, scale_id, method)
+    od = _to_unit(D, _fit_u(outer.outer), mm_per_px, scale_id, method, scale=scale)
 
     # --- damar analizi (v0.7): küçültülmüş görüntüde, sonra tam çözünürlüğe çevrilir
     found, core_notes = _find_cores(bgr, objs, outer, cx, cy, R)
@@ -275,12 +290,12 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
         ox, oy, r = fc.cx, fc.cy, fc.r
         kd_px = 2 * fc.cond_r if fc.cond_r is not None and 0.3 < fc.cond_r / r < 0.95 else None
         col = fc.color
-        core_mv = _to_unit(2 * r, fc.u_d, mm_per_px, scale_id, method)
+        core_mv = _to_unit(2 * r, fc.u_d, mm_per_px, scale_id, method, scale=scale)
         if fc.estimated:
             core_mv = replace(core_mv, method=ESTIMATED_CORE_METHOD, notes=core_mv.notes + (
                 "TAHMİNİ: damar yalıtım sınırı görülmedi; çap, damarların birbirine değdiği varsayımıyla "
                 "komşu damar merkez uzaklığından çıkarıldı.",))
-        kd = _to_unit(kd_px, fc.cond_u_d if kd_px is not None else None, mm_per_px, scale_id, method)
+        kd = _to_unit(kd_px, fc.cond_u_d if kd_px is not None else None, mm_per_px, scale_id, method, scale=scale)
         area = secs = None
         if kd.unit == UNIT_MM and kd.value is not None:
             area = math.pi * kd.value ** 2 / 4

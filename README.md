@@ -3,6 +3,10 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.15 (02.12.2026):** Testler ve düzeltmeler: dik fikstür onayı (uç kesit ovalitesi), kesit analizinde pim
+regresyonunun sabit terimi b, anomali sonucunun ölçüm kaydına yazılması; Python 3.12 ile de test edildi.
+Ayrıntı: `docs/V015_TESTLER_VE_DUZELTMELER.md`.
+
 **v0.14 (02.12.2026):** Arayüz entegrasyonu: kalibrasyon sihirbazı (satranç tahtası, pim regresyonu,
 kayıt seçimi, kamera uyum denetimi), canlı mercek düzeltmesi, biçim/ovalite ve katalog sınırı paneli,
 Model atölyesi (veri seti, eğitim, model kaydı, anomali ısı haritası). Uzun işler arka planda çalışır.
@@ -111,6 +115,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
 * `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `docs/V015_TESTLER_VE_DUZELTMELER.md` — v0.15: dik fikstür onayı, b terimi, anomali kaydı, test turu
 * `docs/V014_ARAYUZ_ENTEGRASYONU.md` — v0.14: kalibrasyon sihirbazı, mercek düzeltmesi, uygunluk paneli, model atölyesi
 * `docs/V013_KATALOG_SEMA_V2.md` — v0.13: katalog şeması v2, JSON, katalog sınırıyla uygunluk kararı
 * `docs/V012_KALIBRASYON_VE_MODELLER.md` — v0.12: kalibrasyon, ovalite, sargı BELİRSİZ kararı, sınıflandırıcı eğitimi, PatchCore-lite

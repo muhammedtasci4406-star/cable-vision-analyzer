@@ -649,8 +649,10 @@ class MainWindow(QMainWindow):
         if self.last_result is None or not self.live_check.isChecked():
             self.on_error("NO_MEASUREMENT", "Kaydedilecek canlı ölçüm yok; canlı çap analizini açın.")
             return
-        if self.analysis_panel.results and self.captured_frame is not None:
-            # yakalanan karede analiz yapılmış: o kare ve analiz sonuçları birlikte kaydedilir
+        ws = getattr(self, "workshop", None)
+        has_anomaly = ws is not None and ws.anomaly_record_for(self.captured_frame) is not None
+        if (self.analysis_panel.results or has_anomaly) and self.captured_frame is not None:
+            # yakalanan karede analiz / anomali yapılmış: o kare ve sonuçlar birlikte kaydedilir
             self._finish_record()
             return
         self._pending_record = True
@@ -672,6 +674,10 @@ class MainWindow(QMainWindow):
         conf = self.conformity_panel.as_dict()
         if conf:
             live["conformity"] = conf
+        ws = getattr(self, "workshop", None)
+        anomaly = ws.anomaly_record_for(self.captured_frame) if ws is not None else None
+        if anomaly:
+            live["anomaly"] = anomaly
         if self.analysis_panel.results:
             live["analyses"] = {k: dict(v) for k, v in self.analysis_panel.results.items()}
         sample = self.workspace.sample(self.project_panel.active_sample) or {}
@@ -693,6 +699,12 @@ class MainWindow(QMainWindow):
                         live["analyses"][kind]["overlay_path"] = str(p)
                     except ImageSaveError as exc:
                         self.log_event(f"Analiz çizimi kaydedilemedi: {exc.message_tr}")
+            if anomaly and ws.anomaly_overlay is not None:
+                try:
+                    live["anomaly"]["overlay_path"] = str(save_png(path.with_name(f"{path.stem}_anomali.png"),
+                                                                   ws.anomaly_overlay))
+                except ImageSaveError as exc:
+                    self.log_event(f"Anomali çizimi kaydedilemedi: {exc.message_tr}")
         mid = self.workspace.add_measurement(session_id, live, self.captured_catalog_check,
                                              str(path) if path else None)
         self.last_measurement_id = mid
@@ -896,10 +908,10 @@ class MainWindow(QMainWindow):
         return getattr(e, "core_count", None) if e is not None else None
 
     def _scale_for(self, kind: str):
-        """Analiz için ölçek (mm/px, kimlik); yalnızca aynı görünüşte alınmışsa."""
+        """Analiz için ölçek (mm/px, kimlik, ScaleCalibration); yalnızca aynı görünüşte alınmışsa."""
         if self.scale is not None and self.scale.kind.value == kind:
-            return self.scale.mm_per_px, self.scale.calibration_id
-        return None, None
+            return self.scale.mm_per_px, self.scale.calibration_id, self.scale
+        return None, None, None
 
     def _capture_for_analysis(self, kind: str) -> None:
         if self.state != UiState.OPEN:

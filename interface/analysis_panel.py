@@ -38,7 +38,7 @@ def _muted(text: str) -> QLabel:
 def compute_winding(frame: np.ndarray, scale: tuple[float | None, str | None]) -> tuple[Any, dict]:
     from winding.analysis import analyze_winding
 
-    k, sid = scale
+    k, sid, *_ = scale                      # uzunluklar (adım, aralık) yalnızca a ile çevrilir; b çap terimidir
     assist = _yolo_assist(frame)
     geo = assist.get("geometry")
     kw = {} if geo is None else {"center": geo[0], "axis_angle_deg": geo[1], "diameter_px": geo[2]}
@@ -53,7 +53,10 @@ def compute_section(frame: np.ndarray, scale: tuple[float | None, str | None], c
                     expected_cores: int | None) -> tuple[Any, dict]:
     from cross_section.analysis import analyze_cross_section
 
-    k, sid = scale
+    k, sid, *rest = scale                   # (mm/px, kimlik[, ScaleCalibration]) — 3. öğe v0.15
+    sc = rest[0] if rest else None
+    if sc is not None:
+        return analyze_cross_section(frame, scale=sc, catalog=catalog, expected_cores=expected_cores), {}
     return analyze_cross_section(frame, mm_per_px=k, scale_id=sid, catalog=catalog,
                                  expected_cores=expected_cores), {}
 
@@ -90,7 +93,7 @@ class AnalysisPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frame_provider: Callable[[], np.ndarray | None] = lambda: None
-        self.scale_provider: Callable[[str], tuple[float | None, str | None]] = lambda kind: (None, None)
+        self.scale_provider: Callable[[str], tuple] = lambda kind: (None, None)   # (k, kimlik[, ScaleCalibration])
         self.catalog_provider: Callable[[], object] = lambda: None
         self.expected_cores_provider: Callable[[], int | None] = lambda: None
         self.results: dict[str, dict] = {}

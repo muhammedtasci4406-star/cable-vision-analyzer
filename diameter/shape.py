@@ -21,12 +21,15 @@ Görünüş kuralları:
 
 mm dönüşümü: farklar (D_max − D_min, tepe-tepe) yalnızca ölçek eğimiyle (``a``) çevrilir; regresyonun
 sabit terimi farkta sadeleşir. Mutlak çaplar ``ScaleCalibration.convert`` ile çevrilir.
+Ovalite yüzdesi ölçek varsa mm değerlerinden hesaplanır (v0.15; b ≠ 0 iken piksel oranı biraz farklıdır).
+Operatör dik fikstürü sonradan onaylarsa :func:`confirm_face_perpendicular` yalnızca diklik nedenli
+LOW_CONFIDENCE'ı kaldırır.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import cv2
@@ -44,6 +47,8 @@ FERET_DIRECTIONS = 180
 METHOD_ELLIPSE = "elips_uydurma"
 METHOD_FERET = "feret_izdusum"
 METHOD_ROTATION = "donerek_yan_olcum"
+PERPENDICULAR_NOTE_PREFIX = "Kesim yüzünün kameraya dikliği doğrulanmadı"
+PERPENDICULAR_CONFIRMED_NOTE = "Kesim yüzünün dikliği operatör tarafından doğrulandı (sabit fikstür)"
 
 
 @dataclass(frozen=True)
@@ -137,8 +142,12 @@ def round_shape(edge_points: np.ndarray | list, scale: "ScaleCalibration | None"
 
     status = MeasurementStatus.OK
     notes: list[str] = []
-    if not face_perpendicular:
+    reasons: list[str] = []                       # LOW_CONFIDENCE nedenleri (confirm_face_perpendicular için)
+    if face_perpendicular:
+        notes.append(PERPENDICULAR_CONFIRMED_NOTE)
+    else:
         status = MeasurementStatus.LOW_CONFIDENCE
+        reasons.append("PERPENDICULAR")
         tilt = math.degrees(math.acos(min(d_min_px / d_max_px, 1.0)))
         notes.append(f"Kesim yüzünün kameraya dikliği doğrulanmadı: ölçülen elipslik {tilt:.1f}° eğik bakıştan da "
                      "kaynaklanabilir. Ovalite yalnızca dik fikstürle anlamlıdır.")
@@ -146,6 +155,7 @@ def round_shape(edge_points: np.ndarray | list, scale: "ScaleCalibration | None"
         notes.append("Elips ve Feret çapları %3'ten fazla farklı: kesit elips biçiminde değil "
                      "(düz/çok damarlı kablo veya kenar hatası)")
         status = MeasurementStatus.LOW_CONFIDENCE
+        reasons.append("FERET")
 
     if scale is None or scale.kind.value != "ROUND":
         s = MeasurementStatus.NOT_CALIBRATED if scale is None else MeasurementStatus.CALIBRATION_MISMATCH
@@ -159,14 +169,48 @@ def round_shape(edge_points: np.ndarray | list, scale: "ScaleCalibration | None"
                              status, notes)
         oval_abs_v = _px_to_mm(oval_px, u_oval, scale, False, METHOD_ELLIPSE, status,
                                notes + ["Fark yalnızca ölçek eğimiyle çevrildi (sabit terim sadeleşir)"])
-    # Yüzde ölçekten bağımsızdır (piksellerin oranı)
-    u_pct = 100.0 * u_oval / d_mean_px if u_oval is not None else None
+    # Ölçek yoksa yüzde piksel oranından; ölçek varsa mm değerlerinden (regresyonun sabit terimi b
+    # D_mean'i değiştirir, piksel oranı o zaman mm oranından biraz farklı olur).
+    if d_mean_v.value is not None and oval_abs_v.value is not None and d_mean_v.value > 0:
+        oval_pct = 100.0 * oval_abs_v.value / d_mean_v.value
+        u_pct = 100.0 * oval_abs_v.std_uncertainty / d_mean_v.value if oval_abs_v.std_uncertainty is not None else None
+        pct_note = "(D_max − D_min) / D_mean, mm değerlerinden"
+    else:
+        u_pct = 100.0 * u_oval / d_mean_px if u_oval is not None else None
+        pct_note = "(D_max − D_min) / D_mean, piksel oranından (ölçek yok)"
     oval_pct_v = MeasuredValue(oval_pct, UNIT_PCT, status, METHOD_ELLIPSE, std_uncertainty=u_pct,
-                               notes=("(D_max − D_min) / D_mean; ölçekten bağımsız",))
+                               notes=(pct_note,))
     return ShapeResult("ROUND", status, d_max_v, d_min_v, d_mean_v, oval_abs_v, oval_pct_v,
                        feret_max_px=f_max, feret_min_px=f_min, out_of_roundness_px=oor, ellipse_angle_deg=angle,
-                       longitudinal={"d_max_px": d_max_px, "d_min_px": d_min_px, "d_mean_px": d_mean_px},
+                       longitudinal={"d_max_px": d_max_px, "d_min_px": d_min_px, "d_mean_px": d_mean_px,
+                                     "low_confidence_reasons": reasons},
                        notes=tuple(notes))
+
+
+def confirm_face_perpendicular(shape: ShapeResult | None) -> ShapeResult | None:
+    """Operatör kesim yüzünün dik olduğunu (sabit fikstür) onayladığında uç kesit sonucunu günceller.
+
+    Yalnızca dikliğin doğrulanmamış olmasından gelen LOW_CONFIDENCE kaldırılır; başka neden (ör. elips ile
+    Feret çaplarının uyuşmaması) varsa durum LOW_CONFIDENCE kalır. Uç kesit dışındaki sonuçlar değişmez.
+    """
+    if shape is None or shape.view != "ROUND" or shape.status is not MeasurementStatus.LOW_CONFIDENCE:
+        return shape
+    old = list(shape.longitudinal.get("low_confidence_reasons") or [])
+    if "PERPENDICULAR" not in old:
+        return shape
+    reasons = [r for r in old if r != "PERPENDICULAR"]
+    status = MeasurementStatus.LOW_CONFIDENCE if reasons else MeasurementStatus.OK
+
+    def up(v: MeasuredValue) -> MeasuredValue:
+        if v.status is not MeasurementStatus.LOW_CONFIDENCE:
+            return v                               # ör. NOT_CALIBRATED olduğu gibi kalır
+        return replace(v, status=status, notes=tuple(n for n in v.notes if not n.startswith(PERPENDICULAR_NOTE_PREFIX)))
+
+    notes = tuple(n for n in shape.notes if not n.startswith(PERPENDICULAR_NOTE_PREFIX)) + (PERPENDICULAR_CONFIRMED_NOTE,)
+    return replace(shape, status=status, d_max=up(shape.d_max), d_min=up(shape.d_min), d_mean=up(shape.d_mean),
+                   ovality_abs=up(shape.ovality_abs), ovality_pct=up(shape.ovality_pct), notes=notes,
+                   longitudinal=dict(shape.longitudinal, low_confidence_reasons=reasons,
+                                     face_perpendicular="operator"))
 
 
 def side_shape(stats_px: dict[str, float], scale: "ScaleCalibration | None" = None) -> ShapeResult:

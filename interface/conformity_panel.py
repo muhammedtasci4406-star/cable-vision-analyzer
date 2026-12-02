@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox,
     QGroupBox,
     QHBoxLayout,
+    QCheckBox,
     QHeaderView,
     QLabel,
     QPushButton,
@@ -33,7 +34,7 @@ from PyQt5.QtWidgets import (
 
 from catalog.compare import Comparison, Verdict, compare_product
 from core.types import UNIT_MM, MeasuredValue
-from diameter.shape import MIN_ROTATIONS, ShapeResult, ovality_from_rotations
+from diameter.shape import MIN_ROTATIONS, ShapeResult, confirm_face_perpendicular, ovality_from_rotations
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +83,11 @@ class ConformityPanel(QGroupBox):
         self.shape_label.setWordWrap(True)
         self.shape_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         v.addWidget(self.shape_label)
+        self.perp_check = QCheckBox("Uç kesit: kesim yüzü kameraya dik (sabit fikstürle doğrulandı)")
+        self.perp_check.setToolTip("Yalnızca fikstür kesim yüzünü optik eksene dik tutuyorsa işaretleyin. "
+                                   "Eğik bakış daireyi elips gibi gösterir ve yazılım bunu ayırt edemez.")
+        self.perp_check.toggled.connect(lambda _on: self.refresh())
+        v.addWidget(self.perp_check)
 
         rot = QHBoxLayout()
         self.angle_spin = QDoubleSpinBox()
@@ -195,7 +201,10 @@ class ConformityPanel(QGroupBox):
         if self.rotation_shape is not None:
             return self.rotation_shape
         r = self.result
-        return getattr(r, "shape", None) if r is not None else None
+        shape = getattr(r, "shape", None) if r is not None else None
+        if shape is not None and shape.view == "ROUND" and self.perp_check.isChecked():
+            shape = confirm_face_perpendicular(shape)
+        return shape
 
     def refresh(self) -> None:
         r = self.result
@@ -274,4 +283,6 @@ class ConformityPanel(QGroupBox):
         return {"product_id": self.product.id if self.product is not None else None,
                 "comparisons": [c.as_dict() for c in self.comparisons],
                 "shape": shape.as_dict() if shape is not None else None,
-                "rotations": [{"angle_deg": a, "value": d.value, "unit": d.unit} for a, d in self.rotations]}
+                "rotations": [{"angle_deg": a, "value": d.value, "unit": d.unit} for a, d in self.rotations],
+                "face_perpendicular_confirmed": self.perp_check.isChecked() if shape is not None and
+                shape.view == "ROUND" else None}

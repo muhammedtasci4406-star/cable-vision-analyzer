@@ -83,7 +83,7 @@
 * Ayrıntı `docs/V012_KALIBRASYON_VE_MODELLER.md`. Tüm doğrulama sentetik; gerçek doğruluk iddiası yazma.
 * `calibration/`: iç parametre (satranç), pim regresyonu D=a·px+b, GUM bütçesi (eksik bileşen 0 sayılmaz),
   kayıt + `check_match` (uyuşmazlıkta mm yok). `ScaleCalibration.offset_mm/regression` + `convert()`.
-  Sargı/kesit hâlâ yalnız `mm_per_px` kullanır (b uygulanmaz) — bilinen sınır.
+  Sargı yalnız `mm_per_px` (uzunluklar); kesit v0.15te b uygular.
 * `diameter/shape.py`: ovalite yalnız uç kesitte ve dik fikstür doğrulanınca OK; yan görünüşte NOT_APPLICABLE.
 * `winding/decision.py`: eşik + fark → UNKNOWN; PLAIN sargı sınıfı değil. Yeni enum değerleri yalnız modelden.
 * `training/classifier.py` (torch yalnız eğitimde): ONNX'e normalizasyon+softmax gömülü, YOLO cls girişiyle aynı.
@@ -103,6 +103,12 @@
 * `interface/conformity_panel.py`: ovalite (uç kesit elips / yan görünüş döndürerek) + `catalog.compare`.
 * `interface/model_workshop.py`: veri seti/eğitim/kayıt/anomali; eğitim akışı `training/workflow.py`
   (CLI ile ortak). Durdurulan eğitim kayda eklenmez; runtime'a verirken eski dosya `.bak`.
+
+## v0.15 (02.12.2026): Aşama 8 (testler + düzeltmeler)
+* `docs/V015_TESTLER_VE_DUZELTMELER.md`. `confirm_face_perpendicular` yalnız diklik nedenini kaldırır.
+* `analyze_cross_section(scale=ScaleCalibration)` b'yi uygular; analiz paneli ölçek demeti 3 öğeli (k, id, scale).
+  Sargı uzunlukları bilerek yalnız a ile çevrilir.
+* Anomali sonucu yalnız ait olduğu kareyle (`ModelWorkshop.anomaly_record_for`) ölçüm kaydına yazılır.
 
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,

@@ -128,8 +128,7 @@ def analyze_item(item: BatchItem, analyses: Iterable[str] = ("diameter",), scale
                 from cross_section.analysis import analyze_cross_section
 
                 sc = scales.get("ROUND")
-                row.results[a] = analyze_cross_section(img, mm_per_px=sc.mm_per_px if sc else None,
-                                                       scale_id=sc.calibration_id if sc else None, catalog=catalog)
+                row.results[a] = analyze_cross_section(img, scale=sc, catalog=catalog)
             elif a == "winding":
                 from winding.analysis import analyze_winding
 
