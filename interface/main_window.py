@@ -415,6 +415,8 @@ class MainWindow(QMainWindow):
         m_ai.addSeparator()
         m_ai.addAction("Dedektörü kendi karelerimle eğit", lambda: self.ai_panel.start_detector_training())
         m_ai.addAction("Yerleşik dedektöre dön", self.ai_panel.on_detector_revert)
+        m_ai.addSeparator()
+        m_ai.addAction("Model atölyesi (veri seti, eğitim, model kaydı, anomali)…", self.open_workshop)
         m_sim = mb.addMenu("&Simülasyon")
         m_sim.addAction("Simülasyon penceresi (sanal kablo + sanal kamera)…", self.open_simulation)
         m_view = mb.addMenu("&Görünüm")
@@ -763,6 +765,27 @@ class MainWindow(QMainWindow):
         self.simulation_dialog.show()
         self.simulation_dialog.raise_()
         return self.simulation_dialog
+
+    # ------------------------------------------------- model atölyesi (v0.14)
+
+    def open_workshop(self):
+        """Veri seti / eğitim / model kaydı / anomali penceresi (modsuz; işler arka planda)."""
+        from ai.yolo_runtime import CLS_NAME, model_paths
+        from interface.model_workshop import ModelWorkshop
+
+        if getattr(self, "workshop", None) is None:
+            res = Path(self.config.paths.results_dir)
+            models = Path(self.config.paths.models_dir) if self.config.paths.models_dir else res.parent / "models"
+            w = ModelWorkshop(dataset_root=res.parent / "dataset", registry_root=models / "kayit",
+                              runs_dir=res / "egitim", anomaly_dir=models / "anomali",
+                              runtime_cls_path=model_paths(CLS_NAME)[0], parent=self)
+            w.frame_provider = lambda: self.captured_frame
+            w.overlay_ready.connect(self._show_overlay)
+            w.log.connect(self.log_event)
+            self.workshop = w
+        self.workshop.show()
+        self.workshop.raise_()
+        return self.workshop
 
     # ------------------------------------------------- kalibrasyon (v0.14)
 
@@ -1414,6 +1437,8 @@ class MainWindow(QMainWindow):
             self.batch_dialog.close()            # çalışan toplu işi durdurur
         if self.calibration_dialog is not None:
             self.calibration_dialog.shutdown()   # mercek hesabı bitmeden pencere yok edilmesin
+        if getattr(self, "workshop", None) is not None:
+            self.workshop.shutdown()             # eğitim durdurulur (kayda eklenmez), iş bitince kapanır
         self.workspace.close()
         super().closeEvent(event)
 

@@ -72,19 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     for r in rows:
         print(f"{r['arch']} | {r['accuracy']} | {r['macro_f1']} | {r['n_params']} | {r['cpu_latency_ms']}")
     if a.kaydet:
-        from training.classifier import WEIGHT_LICENSE
-        from training.registry import ModelRegistry
+        from training.workflow import register_best
 
-        best = max(rows, key=lambda r: r["macro_f1"] or -1)
-        run = Path(a.cikti) / best["arch"]
-        reg = ModelRegistry(a.kaydet)
-        mv = reg.create(a.gorev, best["arch"], classes=list(task.classes), imgsz=a.imgsz,
-                        training_data=str(Path(a.veri).resolve()), config_path=run / "config.json",
-                        license_notes=WEIGHT_LICENSE[best["arch"]] if a.onegitimli else "rastgele başlangıç")
-        qc = Path(a.veri) / "metadata" / "qc_raporu.json"
-        qc_ok = bool(qc.exists() and json.loads(qc.read_text(encoding="utf-8")).get("ok_for_training"))
-        mv = reg.finish_training(mv, run / "model.onnx", {"comparison": rows},
-                                 dict(data.summary, qc_ok=qc_ok))
+        mv = register_best(rows, a.cikti, cfg, data.summary, a.veri, a.kaydet, a.onegitimli)
         print(f"Kaydedildi: {mv.path} (durum {mv.status})")
     return 0
 

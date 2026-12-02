@@ -364,7 +364,8 @@ def onnx_cpu_latency_ms(path: str | Path, imgsz: int, runs: int = 10) -> float |
 def compare_architectures(base: TrainConfig, data: DataSplit, out_dir: str | Path,
                           archs: Sequence[str] = ("resnet18", "mobilenet_v3_small"),
                           pretrained: bool | str = False, val: Sequence[Item] | None = None,
-                          progress: Callable[[str, int, dict], None] | None = None) -> list[dict[str, Any]]:
+                          progress: Callable[[str, int, dict], None] | None = None,
+                          should_stop: Callable[[], bool] | None = None) -> list[dict[str, Any]]:
     """Aynı veri, aynı bölme, aynı tohum ve aynı epoch bütçesiyle mimarileri eğitir; özet tablo döndürür
     ve ``karsilastirma.json`` yazar. Sonuçlar yalnızca bu veri setine ve bu makineye özgüdür."""
     import json
@@ -373,9 +374,12 @@ def compare_architectures(base: TrainConfig, data: DataSplit, out_dir: str | Pat
     out_dir = Path(out_dir)
     rows = []
     for a in archs:
+        if should_stop and should_stop():
+            break
         cfg = replace(base, architecture=a)
         res = train_classifier(cfg, data, out_dir / a, pretrained, val,
-                               progress=(lambda e, m, a=a: progress(a, e, m)) if progress else None)
+                               progress=(lambda e, m, a=a: progress(a, e, m)) if progress else None,
+                               should_stop=should_stop)
         rows.append(res.summary())
     meta = {"task": base.task, "classes": data.classes, "data": data.summary, "seed": base.seed,
             "epochs_budget": base.epochs, "results": rows,
