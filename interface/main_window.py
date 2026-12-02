@@ -1259,6 +1259,7 @@ class MainWindow(QMainWindow):
         self.log_event("Uygulama kapanıyor, kamera bırakılıyor…")
         self.controller.shutdown()
         self.ai_panel.shutdown()
+        self.analysis_panel.wait_idle(15000)     # arka plandaki analiz bitmeden pencere yok edilmesin
         if getattr(self, "batch_dialog", None) is not None:
             self.batch_dialog.close()            # çalışan toplu işi durdurur
         self.workspace.close()

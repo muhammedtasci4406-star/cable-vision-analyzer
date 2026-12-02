@@ -146,7 +146,7 @@ def test_winding_analysis_tab_captures_and_records(qtbot, braid_bench):
     win.project_panel.add_sample("ORGU-1")
     _open_live(qtbot, win)
     win.analysis_panel.winding_button.click()            # kare yok → önce yakalar, sonra analiz eder
-    qtbot.waitUntil(lambda: win.analysis_panel.last_winding is not None, timeout=8000)
+    qtbot.waitUntil(lambda: win.analysis_panel.last_winding is not None, timeout=30000)
     res = win.analysis_panel.last_winding
     assert res.classification.label.value == "BRAIDED"
     assert abs(res.families[0].angle.value - 35) < 1.5
@@ -185,6 +185,7 @@ def test_cross_section_analysis_from_fake_camera(qtbot, tmp_path):
         win.on_capture()
         qtbot.waitUntil(lambda: win.captured_frame is not None, timeout=3000)
         win.analysis_panel.section_button.click()
+        assert win.analysis_panel.wait_idle(30000)
         res = win.analysis_panel.last_section
         assert res is not None and res.n_cores == 4
         assert "Damar sayısı: 4" in win.analysis_panel.section_label.text()
@@ -209,6 +210,7 @@ def test_print_ocr_analysis_from_fake_camera(qtbot, tmp_path):
         # motor kurulu olmasa da akış çalışsın diye sabit çıktı veren motor
         win.analysis_panel.print_engine = lambda img: [("HES KABLO N2XY 4x16 0,6/1 kV", 0.9, None)]
         win.analysis_panel.print_button.click()
+        assert win.analysis_panel.wait_idle(30000)
         res = win.analysis_panel.last_print
         assert res is not None and res.info.family == "N2XY"
         assert "Aile: N2XY" in win.analysis_panel.print_label.text()

@@ -221,7 +221,7 @@ class ProjectPanel(QWidget):
                     ti.setData(0, ROLE_ID, ses["id"])
                     si.addChild(ti)
                 n_ref = len(self.db.references(s["id"]))
-                ri = QTreeWidgetItem([f"Referans ölçümler", str(n_ref)])
+                ri = QTreeWidgetItem(["Referans ölçümler", str(n_ref)])
                 ri.setData(0, ROLE_KIND, "refs")
                 ri.setData(0, ROLE_ID, s["id"])
                 si.addChild(ri)

@@ -8,6 +8,10 @@ her zaman klasik alt-piksel kenar ölçümünden gelir. Sınıflandırıcı skor
 skorudur (``UNCALIBRATED_MODEL_SCORE``), olasılık değildir.
 
 Çalıştırma motoru: ``onnxruntime`` kuruluysa o (daha hızlı), değilse OpenCV ``dnn``.
+v0.11: onnxruntime'da CUDA sağlayıcısı varsa (``onnxruntime-gpu`` + NVIDIA sürücüsü) önce o denenir,
+olmazsa CPU'ya düşülür. ``CVA_ONNX_DEVICE`` ortam değişkeni ``cpu`` / ``cuda`` / ``auto`` (varsayılan).
+Model yanında sınıf listesini taşıyan ``.json`` yoksa model YÜKLENMEZ: Ultralytics sınıfları alfabetik
+sıralar; varsayılan listeyle eşlemek etiketleri sessizce karıştırabilirdi.
 Model önceliği: ``models/<ad>.onnx`` (kullanıcının gerçek karelerle eğittiği) → ``ai/builtin/<ad>_synthetic.onnx``
 (pakette gelen, YALNIZCA sentetik veriyle eğitilmiş).
 """
@@ -17,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +46,14 @@ def model_paths(name: str) -> tuple[Path, Path]:
     return USER_DIR / f"{name}.onnx", BUILTIN_DIR / f"{name}_synthetic.onnx"
 
 
+def _require_classes(meta: dict, path: Path) -> list[str]:
+    classes = meta.get("classes")
+    if not isinstance(classes, list) or not classes or not all(isinstance(c, str) for c in classes):
+        raise ModelMetaError(f"{path.with_suffix('.json').name} yok veya 'classes' listesi içermiyor; "
+                             "sınıf sırası bilinmeden model kullanılamaz")
+    return list(classes)
+
+
 def _read_meta(p: Path) -> dict:
     m = p.with_suffix(".json")
     if m.exists():
@@ -51,12 +64,29 @@ def _read_meta(p: Path) -> dict:
     return {}
 
 
+class ModelMetaError(ValueError):
+    """Model dosyasının yanındaki meta (.json) eksik veya modelle uyumsuz."""
+
+
+def select_providers(available: list[str], device: str | None = None) -> list[str]:
+    """onnxruntime sağlayıcı listesi. CUDA yalnızca kuruluysa ve istenmişse önce gelir; CPU her zaman yedektir."""
+    device = (device or os.environ.get("CVA_ONNX_DEVICE", "auto")).strip().lower()
+    out = []
+    if device in ("auto", "cuda") and "CUDAExecutionProvider" in available:
+        out.append("CUDAExecutionProvider")
+    elif device == "cuda":
+        log.warning("CUDA istendi ama onnxruntime'da CUDAExecutionProvider yok; CPU kullanılacak")
+    out.append("CPUExecutionProvider")
+    return out
+
+
 class _OnnxModel:
     """onnxruntime veya OpenCV dnn ile tek girişli ONNX modeli."""
 
-    def __init__(self, path: Path, prefer: str = "auto") -> None:
+    def __init__(self, path: Path, prefer: str = "auto", device: str | None = None) -> None:
         self.path = path
         self.engine = None
+        self.device = "CPU"
         self._sess = self._net = None
         self._lock = threading.Lock()
         if prefer in ("auto", "ort"):
@@ -65,9 +95,17 @@ class _OnnxModel:
 
                 so = ort.SessionOptions()
                 so.intra_op_num_threads = 2          # kamera ve arayüz iş parçacıklarına yer bırak
-                self._sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
+                providers = select_providers(ort.get_available_providers(), device)
+                try:
+                    self._sess = ort.InferenceSession(str(path), so, providers=providers)
+                except Exception as exc:
+                    if providers[0] == "CPUExecutionProvider":
+                        raise
+                    log.warning("CUDA oturumu açılamadı (%s); CPU'ya düşülüyor", exc)
+                    self._sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
                 self._in = self._sess.get_inputs()[0].name
-                self.engine = "onnxruntime"
+                self.device = "CUDA" if self._sess.get_providers()[0] == "CUDAExecutionProvider" else "CPU"
+                self.engine = f"onnxruntime-{self.device}"
             except Exception as exc:  # paket yok veya model okunamadı
                 log.info("onnxruntime kullanılamadı (%s); OpenCV dnn deneniyor", exc)
         if self.engine is None:
@@ -136,6 +174,7 @@ class YoloCableSegmenter:
         self.message_tr = f"YOLO segmentasyon modeli yok: {self.model_path.name}"
         if self.model_path.exists():
             try:
+                self.classes = _require_classes(self.meta, self.model_path)
                 self._m = _OnnxModel(self.model_path, prefer)
                 synth = self.meta.get("training_data", "yalnızca sentetik") == "yalnızca sentetik"
                 self.message_tr = (f"YOLO11 segmentasyon: {self.model_path.name} ({self._m.engine}, {self.imgsz}px)"
@@ -246,11 +285,13 @@ class YoloWindingClassifier:
         self.message_tr = f"YOLO sargı sınıflandırıcı modeli yok: {self.model_path.name}"
         if self.model_path.exists():
             try:
+                self.classes = _require_classes(self.meta, self.model_path)
                 self._m = _OnnxModel(self.model_path, prefer)
                 self.message_tr = (f"YOLO11 sargı sınıflandırıcı: {self.model_path.name} ({self._m.engine}). "
                                    "Skor kalibre edilmemiş model skorudur.")
             except Exception as exc:
                 self.message_tr = f"YOLO sınıflandırıcı yüklenemedi: {exc}"
+                log.error("YOLO cls yüklenemedi: %s", exc)
 
     @property
     def available(self) -> bool:
@@ -267,6 +308,9 @@ class YoloWindingClassifier:
         img = cv2.resize(img, (self.imgsz, self.imgsz), interpolation=cv2.INTER_AREA)
         blob = cv2.dnn.blobFromImage(img, 1 / 255.0, swapRB=True)
         p = np.asarray(self._m.run(blob)[0], np.float32).reshape(-1)
+        if p.size != len(self.classes):
+            raise ModelMetaError(f"Model {p.size} sınıf çıkarıyor, meta {len(self.classes)} sınıf diyor "
+                                 f"({self.model_path.name})")
         if not (0.98 < p.sum() < 1.02 and (p >= 0).all()):
             e = np.exp(p - p.max())
             p = e / e.sum()

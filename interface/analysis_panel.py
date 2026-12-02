@@ -2,15 +2,25 @@
 
 Analizler tam çözünürlüklü yakalanan karede, isteğe bağlı olarak çalışır (canlı akışı
 yavaşlatmaz). Sonuçlar ``results`` sözlüğünde tutulur ve ölçüm kaydına eklenir.
+
+v0.11: düğmeden başlatılan analiz (``run``) ayrı bir ``QThread``'de hesaplanır; arayüz donmaz
+(1080p sargı analizi saniyeler sürebilir). Hesap kısmı (``compute_*``) Qt bilmez; sonuç GUI
+iş parçacığında ``_apply_*`` ile ekrana yazılır. ``run_winding/run_section/run_print`` geriye
+uyumluluk için eşzamanlı çalışmaya devam eder.
 """
 
 from __future__ import annotations
 
-from typing import Callable
+import logging
+from typing import Any, Callable
 
 import numpy as np
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtCore import QObject, QThread, pyqtSignal
+from PyQt5.QtWidgets import QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
+
+log_ = logging.getLogger(__name__)
+
+KIND_LABEL_TR = {"winding": "Sargı analizi", "section": "Uç kesit analizi", "print": "Baskı okuma"}
 
 
 def _muted(text: str) -> QLabel:
@@ -20,10 +30,62 @@ def _muted(text: str) -> QLabel:
     return lab
 
 
+# --------------------------------------------------------------------------
+# Hesap (Qt'siz; iş parçacığında çalışır)
+# --------------------------------------------------------------------------
+
+
+def compute_winding(frame: np.ndarray, scale: tuple[float | None, str | None]) -> tuple[Any, dict]:
+    from winding.analysis import analyze_winding
+
+    k, sid = scale
+    assist = _yolo_assist(frame)
+    geo = assist.get("geometry")
+    kw = {} if geo is None else {"center": geo[0], "axis_angle_deg": geo[1], "diameter_px": geo[2]}
+    res = analyze_winding(frame, mm_per_px=k, scale_id=sid, **kw)
+    if geo is not None and not res.families:          # YOLO konumu işe yaramadıysa modülün kendi bulucusu
+        res = analyze_winding(frame, mm_per_px=k, scale_id=sid)
+        geo = None
+    return res, {"assist": assist, "geo": geo}
+
+
+def compute_section(frame: np.ndarray, scale: tuple[float | None, str | None], catalog,
+                    expected_cores: int | None) -> tuple[Any, dict]:
+    from cross_section.analysis import analyze_cross_section
+
+    k, sid = scale
+    return analyze_cross_section(frame, mm_per_px=k, scale_id=sid, catalog=catalog,
+                                 expected_cores=expected_cores), {}
+
+
+def compute_print(frame: np.ndarray, catalog, engine) -> tuple[Any, dict]:
+    from ocr.engine import read_print
+
+    return read_print(frame, catalog=catalog, engine=engine), {}
+
+
+class _AnalysisWorker(QObject):
+    finished = pyqtSignal(str, object, object, str)      # tür, sonuç, ek bilgi, hata metni
+
+    def __init__(self, kind: str, fn: Callable[[], tuple[Any, dict]]) -> None:
+        super().__init__()
+        self.kind = kind
+        self.fn = fn
+
+    def run(self) -> None:
+        try:
+            res, extra = self.fn()
+            self.finished.emit(self.kind, res, extra, "")
+        except Exception as exc:  # kullanıcıya gösterilir, sessizce yutulmaz
+            log_.exception("%s başarısız", self.kind)
+            self.finished.emit(self.kind, None, None, f"{type(exc).__name__}: {exc}")
+
+
 class AnalysisPanel(QWidget):
     overlay_ready = pyqtSignal(object, str)      # BGR görüntü, açıklama
     log = pyqtSignal(str)
     capture_requested = pyqtSignal(str)          # analiz türü: kare yoksa önce yakala
+    analysis_finished = pyqtSignal(str, bool)    # tür, başarılı mı
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -90,6 +152,9 @@ class AnalysisPanel(QWidget):
         self.section_button.clicked.connect(lambda: self.run("section"))
         self.print_button.clicked.connect(lambda: self.run("print"))
         self.print_engine = None          # testler için motor enjeksiyonu (None: otomatik)
+        self._thread: QThread | None = None
+        self._worker: _AnalysisWorker | None = None
+        self._generation = 0              # reset() artırır: eski kareye ait geç sonuç gösterilmez
         self._update_engine_label()
 
     def _update_engine_label(self) -> None:
@@ -104,6 +169,7 @@ class AnalysisPanel(QWidget):
 
     def reset(self) -> None:
         """Yeni kare yakalandı: önceki analiz sonuçları bu kareye ait değildir."""
+        self._generation += 1
         self.results.clear()
         self.overlays.clear()
         self.last_winding = None
@@ -113,30 +179,102 @@ class AnalysisPanel(QWidget):
         self.section_label.setText("—")
         self.print_label.setText("—")
 
-    def run(self, kind: str):
+    # ------------------------------------------------------------ iş parçacığı
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None
+
+    def _job(self, kind: str, frame: np.ndarray) -> Callable[[], tuple[Any, dict]] | None:
+        # Sağlayıcılar GUI iş parçacığında okunur; iş parçacığına yalnızca değerler geçer.
+        if kind == "winding":
+            scale = self.scale_provider("SIDE")
+            return lambda: compute_winding(frame, scale)
+        if kind == "section":
+            scale, cat, n = self.scale_provider("ROUND"), self.catalog_provider(), self.expected_cores_provider()
+            return lambda: compute_section(frame, scale, cat, n)
+        if kind == "print":
+            cat, eng = self.catalog_provider(), self.print_engine
+            return lambda: compute_print(frame, cat, eng)
+        return None
+
+    def run(self, kind: str) -> bool:
+        """Analizi arka planda başlatır. Dönüş: başlatıldı mı. Sonuç ``analysis_finished`` ile bildirilir."""
+        if self.busy:
+            self.log.emit("Başka bir analiz sürüyor; bitmesini bekleyin.")
+            return False
         frame = self.frame_provider()
         if frame is None:
             self.capture_requested.emit(kind)
-            return None
-        if kind == "winding":
-            return self.run_winding(frame)
-        if kind == "section":
-            return self.run_section(frame)
-        if kind == "print":
-            return self.run_print(frame)
-        return None
+            return False
+        fn = self._job(kind, frame.copy())
+        if fn is None:
+            return False
+        self._set_buttons_enabled(False)
+        label = {"winding": self.winding_label, "section": self.section_label, "print": self.print_label}[kind]
+        label.setText("Analiz sürüyor… (arka planda; arayüz kullanılabilir)")
+        self._thread = QThread(self)
+        self._worker = _AnalysisWorker(kind, fn)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        gen = self._generation
+        self._worker.finished.connect(lambda k, r, e, err, f=frame, g=gen: self._on_done(k, r, e, err, f, g))
+        self._thread.start()
+        return True
 
+    def _on_done(self, kind: str, res, extra, error: str, frame: np.ndarray, generation: int | None = None) -> None:
+        self._thread.quit()
+        self._thread.wait(5000)
+        self._thread = None
+        self._worker = None
+        self._set_buttons_enabled(True)
+        if generation is not None and generation != self._generation:
+            self.log.emit(f"{KIND_LABEL_TR.get(kind, kind)} sonucu atıldı: bu sırada yeni kare yakalandı.")
+            self.analysis_finished.emit(kind, False)
+            return
+        if error:
+            label = {"winding": self.winding_label, "section": self.section_label, "print": self.print_label}[kind]
+            label.setText(f"Hata: {error}")
+            self.log.emit(f"{KIND_LABEL_TR.get(kind, kind)} başarısız: {error}")
+            self.analysis_finished.emit(kind, False)
+            return
+        {"winding": self._apply_winding, "section": self._apply_section, "print": self._apply_print}[kind](
+            frame, res, extra)
+        self.analysis_finished.emit(kind, True)
+
+    def wait_idle(self, timeout_ms: int = 30000) -> bool:
+        """Testler ve kapanış için: süren analiz bitene kadar bekler (olay döngüsünü işletir)."""
+        from PyQt5.QtCore import QCoreApplication, QElapsedTimer
+
+        t = QElapsedTimer()
+        t.start()
+        while self.busy and t.elapsed() < timeout_ms:
+            QCoreApplication.processEvents()
+            QThread.msleep(5)
+        return not self.busy
+
+    def _set_buttons_enabled(self, on: bool) -> None:
+        for b in (self.winding_button, self.section_button, self.print_button):
+            b.setEnabled(on)
+
+    # ------------------------------------------------------------ eşzamanlı API (geriye uyum)
     def run_winding(self, frame: np.ndarray):
-        from winding.analysis import analyze_winding, draw_winding_overlay
+        res, extra = compute_winding(frame, self.scale_provider("SIDE"))
+        return self._apply_winding(frame, res, extra)
 
-        k, sid = self.scale_provider("SIDE")
-        assist = _yolo_assist(frame)
-        geo = assist.get("geometry")
-        kw = {} if geo is None else {"center": geo[0], "axis_angle_deg": geo[1], "diameter_px": geo[2]}
-        res = analyze_winding(frame, mm_per_px=k, scale_id=sid, **kw)
-        if geo is not None and not res.families:          # YOLO konumu işe yaramadıysa modülün kendi bulucusu
-            res = analyze_winding(frame, mm_per_px=k, scale_id=sid)
-            geo = None
+    def run_section(self, frame: np.ndarray):
+        res, extra = compute_section(frame, self.scale_provider("ROUND"), self.catalog_provider(),
+                                     self.expected_cores_provider())
+        return self._apply_section(frame, res, extra)
+
+    def run_print(self, frame: np.ndarray):
+        res, extra = compute_print(frame, self.catalog_provider(), self.print_engine)
+        return self._apply_print(frame, res, extra)
+
+    # ------------------------------------------------------------ sonuçları göster (GUI iş parçacığı)
+    def _apply_winding(self, frame: np.ndarray, res, extra: dict):
+        from winding.analysis import draw_winding_overlay
+
+        assist, geo = extra["assist"], extra["geo"]
         self.last_winding = res
         extra = []
         if geo is not None:
@@ -160,12 +298,9 @@ class AnalysisPanel(QWidget):
         self.log.emit("Sargı analizi: " + res.summary_tr().replace("\n", " | "))
         return res
 
-    def run_section(self, frame: np.ndarray):
-        from cross_section.analysis import analyze_cross_section, draw_cross_section_overlay
+    def _apply_section(self, frame: np.ndarray, res, extra: dict):
+        from cross_section.analysis import draw_cross_section_overlay
 
-        k, sid = self.scale_provider("ROUND")
-        res = analyze_cross_section(frame, mm_per_px=k, scale_id=sid, catalog=self.catalog_provider(),
-                                    expected_cores=self.expected_cores_provider())
         self.last_section = res
         self.results["section"] = dict(res.as_dict(), summary_tr=res.summary_tr())
         lines = [res.summary_tr()] + [f"Uyarı: {w}" for w in res.warnings] + [f"Süre: {res.processing_ms:.0f} ms"]
@@ -175,14 +310,7 @@ class AnalysisPanel(QWidget):
         self.log.emit("Uç kesit analizi: " + res.summary_tr().replace("\n", " | "))
         return res
 
-    def run_print(self, frame: np.ndarray):
-        from ocr.engine import read_print
-
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            res = read_print(frame, catalog=self.catalog_provider(), engine=self.print_engine)
-        finally:
-            QApplication.restoreOverrideCursor()
+    def _apply_print(self, frame: np.ndarray, res, extra: dict):
         self.last_print = res
         self.results["print"] = dict(res.as_dict(), summary_tr=res.summary_tr())
         lines = [res.summary_tr()] + [f"Not: {n}" for n in res.info.notes] + [f"Uyarı: {w}" for w in res.warnings]
@@ -199,5 +327,6 @@ def _yolo_assist(frame: np.ndarray) -> dict:
         from ai.yolo_runtime import winding_assist
 
         return winding_assist(frame)
-    except Exception:  # YOLO isteğe bağlıdır
+    except Exception as exc:  # YOLO isteğe bağlıdır; hata günlüğe yazılır
+        log_.warning("YOLO yardımı kullanılamadı: %s", exc)
         return {}

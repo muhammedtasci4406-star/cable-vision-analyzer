@@ -136,11 +136,10 @@ def parse_print(text: str) -> PrintInfo:
 
     # --- aile (en uzun kod önce)
     family = alias = None
-    fam_span = None
     for k, code, al in _FAMILY_KEYS:
         pos = key.find(k)
         if pos >= 0:
-            family, alias, fam_span = code, al, (pos, pos + len(k))
+            family, alias = code, al
             break
 
     # --- üretici

@@ -15,7 +15,6 @@ kalibrasyon hatası eklenebilir.
 
 from __future__ import annotations
 
-import math
 import time
 from dataclasses import dataclass, field
 from datetime import datetime

@@ -311,7 +311,6 @@ def train(out_onnx: str | Path, dataset_dir: str | Path | None = None, steps: in
     say = progress or (lambda s: None)
     torch.manual_seed(seed)
     torch.set_num_threads(max(1, min(8, torch.get_num_threads())))
-    rng = np.random.default_rng(seed)
     model = build_model()
     if init_from is not None and Path(init_from).exists():
         model.load_state_dict(torch.load(init_from, map_location="cpu"))

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import cv2
@@ -186,27 +186,6 @@ def _ring_color(img_bgr: np.ndarray, cx, cy, r_out, r_in) -> np.ndarray:
     if not m.any():
         return np.zeros(3)
     return np.median(img_bgr[m], axis=0)
-
-
-def _metal_candidates(img_bgr: np.ndarray, cx, cy, R) -> list[Candidate]:
-    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
-    hch, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    copper = (hch >= 3) & (hch <= 22) & (s > 90) & (v > 110)
-    alu = (s < 35) & (v > 170)
-    h, w = hch.shape
-    yy, xx = np.ogrid[:h, :w]
-    inside = np.hypot(xx - cx, yy - cy) < 0.92 * R
-    out = []
-    for m in (copper & inside, alu & inside):
-        m8 = cv2.morphologyEx(m.astype(np.uint8) * 255, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-        n, lab, st, cen = cv2.connectedComponentsWithStats(m8)
-        for i in range(1, n):
-            area = st[i, cv2.CC_STAT_AREA]
-            rc = math.sqrt(area / math.pi)
-            if rc < 0.04 * R:
-                continue
-            out.append(Candidate(float(cen[i][0]), float(cen[i][1]), rc / 0.62, "ILETKEN"))
-    return out
 
 
 def _hough_candidates(gray: np.ndarray, cx, cy, R) -> list[Candidate]:
