@@ -63,6 +63,7 @@ from interface.ai_panel import AIPanel
 from interface.analysis_panel import AnalysisPanel
 from interface.camera_widget import ImageView, diameter_text, format_number
 from interface.catalog_panel import CatalogPanel
+from interface.conformity_panel import ConformityPanel
 from interface.history_panel import HistoryPanel
 from interface.notification_panel import DesktopNotifier, NotificationPanel
 from interface.project_panel import ProjectPanel
@@ -600,6 +601,9 @@ class MainWindow(QMainWindow):
         v.addWidget(quality_box)
         v.addWidget(scale_box)
         v.addWidget(cat_box)
+        self.conformity_panel = ConformityPanel()
+        self.conformity_panel.on_log = self.log_event
+        v.addWidget(self.conformity_panel)
         v.addStretch(1)
 
         self.live_check.toggled.connect(self.on_live_toggled)
@@ -607,6 +611,7 @@ class MainWindow(QMainWindow):
         self.scale_button.clicked.connect(self.on_take_scale)
         self.clear_scale_button.clicked.connect(self.on_clear_scale)
         self.expected_combo.currentIndexChanged.connect(lambda _: self._update_catalog_check())
+        self.expected_combo.currentIndexChanged.connect(lambda _: self._update_conformity_product())
         self.tol_spin.valueChanged.connect(lambda _: self._update_catalog_check())
         self.rescan_spin.valueChanged.connect(self.controller.set_rescan_interval)
         self.avg_spin.valueChanged.connect(self.on_average_changed)
@@ -662,6 +667,9 @@ class MainWindow(QMainWindow):
             live["capture_quality"] = meta["quality"]
         if meta.get("frame_average"):
             live["frame_average"] = meta["frame_average"]
+        conf = self.conformity_panel.as_dict()
+        if conf:
+            live["conformity"] = conf
         if self.analysis_panel.results:
             live["analyses"] = {k: dict(v) for k, v in self.analysis_panel.results.items()}
         sample = self.workspace.sample(self.project_panel.active_sample) or {}
@@ -1074,6 +1082,7 @@ class MainWindow(QMainWindow):
         self.controller.set_roi_fraction(self.roi_combo.currentData())
         self.controller.set_live_analysis(enabled)
         if not enabled:
+            self.conformity_panel.update_result(None)
             self.diameter_label.setText("—")
             self.readout_label.setText("—")
             self.detail_label.setText("")
@@ -1134,6 +1143,7 @@ class MainWindow(QMainWindow):
         self.scale_button.setEnabled(result.diameter_px.value is not None)
         self._update_record_enabled()
         self._update_catalog_check()
+        self.conformity_panel.update_result(result)
 
     def _update_objects_list(self, result: LiveDiameterResult) -> None:
         k = self.scale.mm_per_px if (self.scale is not None and self.scale.kind.value == "ROUND") else None
@@ -1213,6 +1223,7 @@ class MainWindow(QMainWindow):
         self.project_panel.set_catalog_items(self._catalog_items())
         self.log_event(f"Katalog güncellendi: {len(self.catalog.entries)} kaynaklı kayıt")
         self._update_catalog_check()
+        self._update_conformity_product(force=True)
 
     def _on_notification(self, n) -> None:
         self.log_event(n.text)
@@ -1274,6 +1285,16 @@ class MainWindow(QMainWindow):
         self.scale_label.setText("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
         self.scale_status.setText("Ölçek: yok")
         self.log_event("Hızlı ölçek silindi.")
+
+    def _update_conformity_product(self, force: bool = False) -> None:
+        eid = self.expected_combo.currentData()
+        prod = None
+        if eid and self.catalog_db is not None:
+            try:
+                prod = self.catalog_db.get(eid)
+            except Exception as exc:          # katalog hatası ölçümü durdurmamalı
+                log.error("Ürün okunamadı %s: %s", eid, exc)
+        self.conformity_panel.set_product(prod, force=force)
 
     def _update_catalog_check(self) -> None:
         if self.catalog is None or self.last_result is None:
