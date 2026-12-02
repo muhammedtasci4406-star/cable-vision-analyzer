@@ -67,12 +67,25 @@
 * `round_detector.measure_candidate(weak_outer=True)` yalnızca canlı yuvarlak nesne yolunda; kesit damar
   ölçümünde açma (komşu damar dış çember sanılır).
 
+## v0.11 (02.12.2026): P0 + Aşama 4 (veri seti ve eğitim altyapısı)
+* Kullanıcının 9 aşamalı "Advanced AI" planı: `rapor/TEKNIK_DURUM_RAPORU_v010_ASAMA1-3.md` (proje klasörü
+  dışında), ayrıntı `docs/V011_VERI_SETI_VE_EGITIM.md`. Her aşama sonunda dur, raporla, onay al.
+* Analiz sekmesi hesapları `QThread`'de (`compute_*` Qt'siz). Uzun iş GUI iş parçacığına geri alınmaz.
+* `ai/yolo_runtime`: `.json` sınıf listesi olmayan model yüklenmez; CUDA→CPU (`CVA_ONNX_DEVICE`).
+* `dataset_tools/` (kod) ↔ `dataset/` (veri, git dışı). Kaynak GERCEK/SENTETIK/HARICI ayrımı zorunlu; harici
+  veri otomatik karıştırılmaz; test bölümünde yalnızca GERCEK. Bölme yalnızca `dataset_tools.split`
+  (numune + oturum); başka bölme fonksiyonu yazma.
+* Augmentation politikası göreve göre (`dataset_tools.augment.POLICIES`); ölçüm verisinde ölçek değiştiren
+  işlem yasak, sargı yamasında 90° döndürme yasak.
+* `training/registry`: model durumu EGITILMEDI/ADAY/DOGRULANDI; DOGRULANDI kurallarını gevşetme.
+
 ## Katmanlar
 `core/`, `camera/camera_manager.py`, `calibration/`, `image_processing/`, `diameter/`, `winding/`,
-`measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
+`measurement/`, `cross_section/`, `ocr/`, `batch/`, `reports/`, `dataset_tools/`, `training/` Qt içe aktarmaz. Qt yalnızca `interface/` ve `camera/camera_worker.py`'de.
 
 ## Komutlar
 * Testler: `pytest` (donanım testleri otomatik atlanır; `--run-hardware`, `--manual`)
 * Kamerasız arayüz: `python main.py --fake-camera`; sanal kablo kameraları: `python main.py --sim-camera`
 * Simülasyon: `python -m tools.simulate --hepsi --pdf s.pdf`, tarama `--tarama 60`
 * Kamera teşhis: `python -m tools.camera_probe`
+* Veri seti: `python -m tools.dataset_qc dataset --olustur|--kaydet|--bol 0.3`; CVAT: `python -m tools.cvat_to_yolo a.xml --gorev cable_seg`

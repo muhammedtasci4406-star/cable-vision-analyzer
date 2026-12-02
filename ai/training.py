@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import math
-import random
 from pathlib import Path
 from typing import Callable
 
@@ -76,11 +75,9 @@ def load_user_dataset(folder: str | Path):
 
 def split_groups(groups: np.ndarray, test_fraction: float = 0.3, seed: int = 0) -> np.ndarray:
     """Grup (numune) düzeyinde test maskesi."""
-    uniq = sorted(set(groups.tolist()))
-    rng = random.Random(seed)
-    rng.shuffle(uniq)
-    n_test = int(round(len(uniq) * test_fraction)) if len(uniq) > 1 else 0
-    test = set(uniq[:n_test])
+    from dataset_tools.split import group_split   # v0.11: tek bölme uygulaması
+
+    _, test = group_split(groups.tolist(), test_fraction, seed)
     return np.array([g in test for g in groups.tolist()], bool)
 
 

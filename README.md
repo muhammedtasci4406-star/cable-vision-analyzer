@@ -3,6 +3,12 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.11 (02.12.2026):** Analiz sekmesi artık arka planda çalışır (arayüz donmaz); YOLO modelleri sınıf
+listesi (.json) olmadan yüklenmez; NVIDIA GPU varsa ONNX çıkarımı CUDA'da, yoksa CPU'da. Gerçek veri için
+**veri seti altyapısı**: klasör yapısı, görüntü manifesti (gerçek/sentetik/harici ayrımı), kalite kontrolü,
+numune+oturum bazlı bölme, CVAT/COCO → YOLO dönüştürücü, göreve göre veri artırma ve sürümlü model kaydı
+(`python -m tools.dataset_qc`, `python -m tools.cvat_to_yolo`). Ayrıntı: `docs/V011_VERI_SETI_VE_EGITIM.md`.
+
 **v0.10 (01.12.2026):** Yapay zekâ **YOLO11** tabanlı: kablo yan görünüşü / uç kesit / damar
 **segmentasyonu** (YOLO11n-seg) ve **sargı türü sınıflandırıcı** (YOLO11n-cls), torch gerekmeden ONNX ile
 çalışır. **Simülasyon**: sanal kablo sanal kameraya gösterilir, uygulamanın analiz hattı çalışır, sonuç
@@ -87,6 +93,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 * `docs/YUVARLAK_NESNE_VE_AI.md` — yuvarlak nesne/yüzük tespiti, 2 sn tarama, AI (isteğe bağlı), katalog tablosu
 * `docs/AI_VE_CALISMA_ALANI.md` — AI nesne doğrulayıcı (yerleşik model, başarım, sınırlar), etiketleme/eğitim akışı, çalışma alanı arayüzü
 * `docs/KATALOG_MODULU_VE_DOGRULAMA.md` — SQLite kablo kataloğu (kaynaklı, üretici bazlı), bildirim sistemi, gerçek numune doğrulama protokolü
+* `docs/V011_VERI_SETI_VE_EGITIM.md` — v0.11: P0 düzeltmeleri, veri seti yapısı, kalite kontrolü, bölme, CVAT, augmentation, model kaydı
 * `docs/V010_YOLO_VE_SIMULASYON.md` — v0.10: YOLO11 segmentasyon + sargı sınıflandırıcı, simülasyon, sentetik sonuçlar, lisans notu
 * `docs/V09_OGRENILMIS_DEDEKTOR.md` — v0.9: hazır ONNX dedektör (sentetik), başarımı, kendi karelerinizle eğitim
 * `docs/V08_KABLO_BULMA.md` — v0.8: tıklayarak seçme, zemin öğrenme, yöntem oylaması, takip; kullanım adımları

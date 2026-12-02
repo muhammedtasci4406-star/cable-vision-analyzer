@@ -12,7 +12,6 @@ Veri sızıntısını önlemek için eğitim/test bölmesi görüntü değil **n
 from __future__ import annotations
 
 import csv
-import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -157,18 +156,10 @@ def split_by_sample(vs: ValidationSet, test_fraction: float = 0.3, seed: int = 0
     ``stratify_by_family``: her aileden numunelerin yaklaşık aynı oranı teste ayrılır
     (bir ailenin tek numunesi varsa eğitimde kalır ve raporda belirtilir).
     """
-    rng = random.Random(seed)
-    groups: dict[str, list[str]] = {}
-    for s in vs.samples.values():
-        groups.setdefault(s.family if stratify_by_family else "_", []).append(s.sample_id)
-    train, test = set(), set()
-    for _, ids in sorted(groups.items()):
-        ids = sorted(ids)
-        rng.shuffle(ids)
-        n_test = int(round(len(ids) * test_fraction)) if len(ids) > 1 else 0
-        test.update(ids[:n_test])
-        train.update(ids[n_test:])
-    return train, test
+    from dataset_tools.split import group_split   # v0.11: tek bölme uygulaması
+
+    strata = {s.sample_id: s.family for s in vs.samples.values()} if stratify_by_family else None
+    return group_split(vs.samples.keys(), test_fraction, seed, strata)
 
 
 def check_no_leakage(vs: ValidationSet, train: set[str], test: set[str]) -> list[str]:
