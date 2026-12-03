@@ -4,6 +4,9 @@ Kullanım:
     python main.py                 # gerçek kamera(lar)
     python main.py --fake-camera   # donanımsız deneme (sentetik görüntü)
     python main.py --sim-camera    # sanal kablo + sanal kamera (SİMÜLASYON; her hazır kablo bir kamera)
+    python main.py --check         # yalnızca ortam denetimi (Python, paket sürümleri, çakışmalar)
+
+Program pencere açmadan kapanırsa: konsoldaki "[başlatma]" satırları ve logs/cable_vision.log son adımı gösterir.
 """
 
 from __future__ import annotations
@@ -11,10 +14,16 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import traceback
 from dataclasses import replace
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from config import DEFAULT_CONFIG, SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
+from core.startup_check import (check_environment, enable_fault_logging, install_exception_hooks,
+                                show_error_dialog)
+
+log = logging.getLogger("main")
 
 
 def setup_logging(config: AppConfig, verbose: bool = False) -> None:
@@ -35,27 +44,69 @@ def setup_logging(config: AppConfig, verbose: bool = False) -> None:
     )
 
 
+def _say(msg: str) -> None:
+    """Başlatma adımı: hem konsola (anında) hem günlüğe."""
+    log.info("[başlatma] %s", msg)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=f"{SOFTWARE_NAME} {SOFTWARE_VERSION}")
     parser.add_argument("--fake-camera", action="store_true", help="Sahte kamera ile çalıştır")
     parser.add_argument("--sim-camera", action="store_true",
                         help="Sanal kameralar: her hazır sanal kablo bir kamera (SİMÜLASYON)")
     parser.add_argument("--verbose", action="store_true", help="Ayrıntılı günlük")
+    parser.add_argument("--check", action="store_true", help="Yalnızca ortam denetimi yap ve çık")
     args = parser.parse_args(argv)
 
     config = DEFAULT_CONFIG
     setup_logging(config, args.verbose)
+    log_path = config.paths.logs_dir / "cable_vision.log"
+    crash_file = enable_fault_logging(config.paths.logs_dir)
+    _say(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} başlatılıyor (günlük: {log_path})")
+    if crash_file:
+        _say(f"Konsol yok; çökme kaydı: {crash_file}")
 
+    env = check_environment()
+    for line in env.as_text().splitlines():
+        _say(line)
+    if args.check:
+        return 0 if env.ok else 2
+    if not env.ok:
+        msg = ("Gerekli paketler kurulu değil: " + ", ".join(env.missing)
+               + "\nŞu komutu çalıştırın:\n  " + env.install_hint())
+        log.error(msg)
+        return 2
+
+    try:
+        return _run(args, argv, config, log_path)
+    except Exception as exc:                 # noqa: BLE001 – başlangıç hatası görünür olmalı
+        details = traceback.format_exc()
+        log.critical("Program başlatılamadı:\n%s", details)
+        show_error_dialog(f"{SOFTWARE_NAME} başlatılamadı", f"{type(exc).__name__}: {exc}\n\n"
+                          f"Ayrıntı günlükte: {log_path}", details)
+        return 1
+
+
+def _run(args: argparse.Namespace, argv: list[str] | None, config: AppConfig, log_path: Path) -> int:
     # Qt içe aktarımları burada: çekirdek modüller Qt'siz test edilebilsin.
+    _say("PyQt5 yükleniyor…")
     from PyQt5.QtWidgets import QApplication
 
+    _say("OpenCV / NumPy yükleniyor…")
+    import cv2
+    import numpy
+
+    _say(f"OpenCV {cv2.__version__}, NumPy {numpy.__version__}")
+    _say("Arayüz modülleri yükleniyor…")
     from camera.camera_manager import opencv_capture_factory
     from camera.camera_worker import CameraController
     from interface.main_window import MainWindow, ensure_dirs
 
     ensure_dirs(config)
+    _say("Qt uygulaması oluşturuluyor…")
     app = QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
     app.setApplicationName(SOFTWARE_NAME)
+    install_exception_hooks(log_path)
 
     if args.sim_camera:
         from camera.fake_capture import FakeCameraFactory, FakeDevice
@@ -84,11 +135,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         controller = CameraController(config.camera, opencv_capture_factory)
 
+    _say("Kamera iş parçacığı başlatılıyor…")
     controller.start()
+    _say("Ana pencere oluşturuluyor…")
     window = MainWindow(controller, config)
     window.show()
+    _say("Pencere açıldı.")
     window.on_scan()
-    return app.exec_()
+    code = app.exec_()
+    _say(f"Program kapandı (çıkış kodu {code}).")
+    return code
 
 
 if __name__ == "__main__":

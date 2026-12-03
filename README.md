@@ -3,6 +3,11 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.15.1 (03.12.2026):** Başlangıç tanılaması: program açılırken her adımı konsola ve
+`logs/cable_vision.log` dosyasına yazar, eksik/çakışan paketleri Türkçe mesajla bildirir, başlangıç hatasını
+pencerede gösterir, yerel (DLL) çökmelerde yığın izini yazar. `python main.py --check` yalnızca ortamı denetler.
+Python 3.11 ile de test edildi.
+
 **v0.15 (02.12.2026):** Testler ve düzeltmeler: dik fikstür onayı (uç kesit ovalitesi), kesit analizinde pim
 regresyonunun sabit terimi b, anomali sonucunun ölçüm kaydına yazılması; Python 3.12 ile de test edildi.
 Ayrıntı: `docs/V015_TESTLER_VE_DUZELTMELER.md`.
@@ -74,6 +79,25 @@ pip install --no-deps rapidocr-onnxruntime==1.2.3
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-ml.txt
 ```
+
+Python 3.11 de çalışır (`py -3.11 -m venv .venv`). Paketler hangi Python ile çalıştırılacaksa **o** Python'a
+kurulmalıdır; VS Code'da sağ alttaki yorumlayıcı `.venv` olmalıdır.
+
+En kolay yol: proje klasöründeki **`BASLAT.bat`** dosyasına çift tıklayın. İlk açılışta `.venv` kurulur ve
+paketler yüklenir; program hata ile kapanırsa pencere açık kalır (`BASLAT.bat --fake-camera` kamerasız açar).
+
+### Program açılmıyorsa
+
+```bat
+cd CABLE_VISION_ANALYZER
+.venv\Scripts\activate
+python main.py --check          :: Python ve paket sürümleri, eksik/çakışan paketler
+python main.py --fake-camera    :: kamerasız açılış; konsolda "[başlatma]" adımları görünür
+```
+
+Konsoldaki son `[başlatma]` satırı programın nerede durduğunu gösterir. Aynı satırlar
+`logs\cable_vision.log` dosyasında da vardır. `opencv-python` (GUI'li) kuruluysa PyQt5 ile çakışır:
+`pip uninstall -y opencv-python` ardından `pip install --force-reinstall opencv-python-headless`.
 
 ## Çalıştırma
 

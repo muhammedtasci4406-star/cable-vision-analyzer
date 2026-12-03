@@ -122,3 +122,10 @@
 * Veri seti: `python -m tools.dataset_qc dataset --olustur|--kaydet|--bol 0.3`; CVAT: `python -m tools.cvat_to_yolo a.xml --gorev cable_seg`
 * Katalog: `python -m tools.catalog_io <db> --disari k.json|--iceri k.csv|--kapsama`
 * Kalibrasyon: `python -m tools.calibrate ic|pim ...`; sınıflandırıcı: `python -m tools.train_classifier dataset ...`
+
+## v0.15.1 (03.12.2026): başlangıç tanılaması
+- `core/startup_check.py`: `check_environment()` paketleri içe aktarmadan denetler (eksik, GUI'li OpenCV çakışması,
+  test edilmemiş Python); `enable_fault_logging` (konsol, yoksa `logs/cokme_kaydi.log`); `install_exception_hooks`
+  (günlük + QMessageBox, PyQt5'in yakalanmamış hatada sessiz kapanmasını önler).
+- `main.py`: `--check`; her başlatma adımı `[başlatma]` satırı; `_run` hatası günlüğe + pencereye.
+- Python 3.11 ile tam test turu yapıldı.
