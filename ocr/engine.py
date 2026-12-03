@@ -28,6 +28,10 @@ def get_engine():
     if _ENGINE is not None or _ENGINE_MSG:
         return _ENGINE, _ENGINE_NAME, _ENGINE_MSG
     try:
+        from core.startup_check import onnxruntime_blocked
+
+        if onnxruntime_blocked():                 # rapidocr onnxruntime'ı içe aktarır; çökmeyi önle
+            raise RuntimeError("onnxruntime engellendi")
         from rapidocr_onnxruntime import RapidOCR
 
         eng = RapidOCR()

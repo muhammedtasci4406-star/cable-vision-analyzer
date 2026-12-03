@@ -1,5 +1,5 @@
 @echo off
-rem Cable Vision Analyzer - Windows baslatici (v0.15.1)
+rem Cable Vision Analyzer - Windows baslatici (v0.15.2)
 rem Ilk calistirmada .venv sanal ortamini kurar ve paketleri yukler, sonra programi acar.
 rem Ornek: BASLAT.bat --fake-camera     (kamerasiz deneme)
 rem        BASLAT.bat --check           (yalnizca ortam denetimi)

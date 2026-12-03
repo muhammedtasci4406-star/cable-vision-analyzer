@@ -13,7 +13,9 @@ from __future__ import annotations
 import faulthandler
 import importlib.util
 import logging
+import os
 import platform
+import subprocess
 import sys
 import threading
 import traceback
@@ -182,3 +184,66 @@ def install_exception_hooks(log_path: Path | None = None) -> None:
 
     sys.excepthook = _hook
     threading.excepthook = _thread_hook
+
+
+# --- onnxruntime koruması (v0.15.2) ----------------------------------------------------------------------------
+# Windows'ta bazı onnxruntime sürümleri, PyQt5'in getirdiği eski MSVC çalışma zamanı DLL'i önce yüklendiğinde
+# içe aktarılırken "access violation" ile tüm süreci düşürür (Python hatası değil, yakalanamaz). Bu yüzden:
+#   1) onnxruntime kuruluysa önce ayrı bir süreçte denenir (çökme yalnız o süreci düşürür);
+#   2) deneme başarılıysa PyQt5'ten ÖNCE ana süreçte içe aktarılır (doğru DLL önce yüklenir);
+#   3) deneme çökerse onnxruntime bu oturumda engellenir, modeller OpenCV dnn ile çalışır.
+# Elle kapatmak için: ortam değişkeni CVA_NO_ONNXRUNTIME=1.
+
+NO_ORT_ENV = "CVA_NO_ONNXRUNTIME"
+_ORT_BLOCK: str | None = None
+
+
+def onnxruntime_blocked() -> str | None:
+    """onnxruntime bu oturumda kullanılmamalıysa nedeni, değilse None."""
+    if os.environ.get(NO_ORT_ENV, "").strip() not in ("", "0"):
+        return f"{NO_ORT_ENV}=1 ile kapatıldı"
+    return _ORT_BLOCK
+
+
+def block_onnxruntime(reason: str | None) -> None:
+    global _ORT_BLOCK
+    _ORT_BLOCK = reason
+
+
+def probe_onnxruntime(run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+                      timeout: float = 60.0) -> tuple[bool, str]:
+    """onnxruntime'ı ayrı süreçte içe aktar. (başarılı mı, açıklama)."""
+    code = "import onnxruntime as o; o.get_available_providers(); print(o.__version__)"
+    try:
+        r = run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, f"onnxruntime denemesi {timeout:.0f} sn içinde bitmedi"
+    except OSError as exc:
+        return False, f"onnxruntime denemesi başlatılamadı ({exc})"
+    if r.returncode == 0:
+        return True, f"onnxruntime {(r.stdout or '').strip()} ayrı süreçte sorunsuz yüklendi"
+    rc = r.returncode & 0xFFFFFFFF if r.returncode < 0 else r.returncode
+    tail = " ".join((r.stderr or "").strip().splitlines()[-2:])[:300]
+    return False, f"onnxruntime yüklenirken süreç çöktü (çıkış kodu {rc:#x}). {tail}".strip()
+
+
+def prepare_onnxruntime(installed: bool, run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+                        importer: Callable[[], object] | None = None) -> tuple[str, str]:
+    """PyQt5'ten önce çağrılır. Dönen durum: 'yok' | 'kapali' | 'hazir' | 'engellendi'."""
+    if not installed:
+        return "yok", "onnxruntime kurulu değil; modeller OpenCV dnn ile çalışır"
+    reason = onnxruntime_blocked()
+    if reason:
+        return "kapali", f"onnxruntime kullanılmıyor ({reason}); modeller OpenCV dnn ile çalışır"
+    ok, msg = probe_onnxruntime(run)
+    if not ok:
+        block_onnxruntime(msg)
+        return "engellendi", (f"{msg} onnxruntime bu oturumda KAPALI; modeller OpenCV dnn ile (daha yavaş) "
+                              "çalışır. Düzeltme: en güncel 'Microsoft Visual C++ Redistributable x64' kurun ve "
+                              "onnxruntime'ı yeniden kurun.")
+    try:
+        (importer or (lambda: __import__("onnxruntime")))()
+    except Exception as exc:          # noqa: BLE001 – ayrı süreçte geçti ama burada Python hatası
+        block_onnxruntime(f"içe aktarma hatası: {exc}")
+        return "engellendi", f"onnxruntime içe aktarılamadı ({exc}); modeller OpenCV dnn ile çalışır"
+    return "hazir", msg + "; Qt'den önce yüklendi"

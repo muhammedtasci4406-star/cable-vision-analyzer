@@ -12,6 +12,7 @@ Program pencere açmadan kapanırsa: konsoldaki "[başlatma]" satırları ve log
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import logging
 import sys
 import traceback
@@ -21,7 +22,7 @@ from pathlib import Path
 
 from config import DEFAULT_CONFIG, SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
 from core.startup_check import (check_environment, enable_fault_logging, install_exception_hooks,
-                                show_error_dialog)
+                                prepare_onnxruntime, probe_onnxruntime, show_error_dialog)
 
 log = logging.getLogger("main")
 
@@ -70,6 +71,9 @@ def main(argv: list[str] | None = None) -> int:
     for line in env.as_text().splitlines():
         _say(line)
     if args.check:
+        if "onnxruntime" in env.versions:
+            ok, ort_msg = probe_onnxruntime()
+            (log.info if ok else log.warning)("[başlatma] %s", ort_msg)
         return 0 if env.ok else 2
     if not env.ok:
         msg = ("Gerekli paketler kurulu değil: " + ", ".join(env.missing)
@@ -88,6 +92,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args: argparse.Namespace, argv: list[str] | None, config: AppConfig, log_path: Path) -> int:
+    # onnxruntime PyQt5'ten ÖNCE: Windows'ta DLL sırası çökmeye yol açabiliyor (core/startup_check.py).
+    _say("onnxruntime denetleniyor…")
+    state, msg = prepare_onnxruntime(importlib.util.find_spec("onnxruntime") is not None)
+    (log.warning if state == "engellendi" else log.info)("[başlatma] %s", msg)
+
     # Qt içe aktarımları burada: çekirdek modüller Qt'siz test edilebilsin.
     _say("PyQt5 yükleniyor…")
     from PyQt5.QtWidgets import QApplication

@@ -345,6 +345,10 @@ def train_classifier(cfg: TrainConfig, data: DataSplit, run_dir: str | Path, pre
 
 def onnx_cpu_latency_ms(path: str | Path, imgsz: int, runs: int = 10) -> float | None:
     """Tek görüntü CPU gecikmesi (ortanca, ms). onnxruntime yoksa None. Bu makineye özgüdür."""
+    from core.startup_check import onnxruntime_blocked
+
+    if onnxruntime_blocked():
+        return None
     try:
         import onnxruntime as ort
     except ImportError:

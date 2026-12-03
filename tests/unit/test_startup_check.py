@@ -74,3 +74,60 @@ def test_exception_hook_logs_and_shows_dialog(qtbot, monkeypatch, caplog):
     finally:
         sys.excepthook, sc.threading.excepthook = old_hook, old_thread
     assert "Yakalanmamış hata" in caplog.text and shown == ["ValueError: slot hatası"]
+
+
+# --- v0.15.2: onnxruntime koruması ---------------------------------------------------------------------------
+import subprocess  # noqa: E402
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def ort_unblocked(monkeypatch):
+    monkeypatch.delenv(sc.NO_ORT_ENV, raising=False)
+    sc.block_onnxruntime(None)
+    yield
+    sc.block_onnxruntime(None)
+
+
+def _crash_run(*_a, **_k):          # Windows "access violation" çıkış kodu
+    return subprocess.CompletedProcess([], 3221225477, "", "Windows fatal exception: access violation")
+
+
+def test_crashing_onnxruntime_is_blocked_not_imported(ort_unblocked):
+    imported = []
+    state, msg = sc.prepare_onnxruntime(True, run=_crash_run, importer=lambda: imported.append(1))
+    assert state == "engellendi" and not imported
+    assert "0xc0000005" in msg and "OpenCV dnn" in msg and "Visual C++" in msg
+    assert sc.onnxruntime_blocked() and "çöktü" in sc.onnxruntime_blocked()
+
+
+def test_working_onnxruntime_is_preimported(ort_unblocked):
+    imported = []
+    ok_run = lambda *_a, **_k: subprocess.CompletedProcess([], 0, "1.32.0\n", "")   # noqa: E731
+    state, msg = sc.prepare_onnxruntime(True, run=ok_run, importer=lambda: imported.append(1))
+    assert state == "hazir" and imported == [1] and "1.32.0" in msg and sc.onnxruntime_blocked() is None
+    assert sc.prepare_onnxruntime(False, run=_crash_run)[0] == "yok"
+
+
+def test_env_var_disables_onnxruntime(ort_unblocked, monkeypatch):
+    monkeypatch.setenv(sc.NO_ORT_ENV, "1")
+    called = []
+    state, _ = sc.prepare_onnxruntime(True, run=lambda *a, **k: called.append(1))
+    assert state == "kapali" and not called
+
+
+def test_real_probe_runs_in_subprocess(ort_unblocked):
+    pytest.importorskip("onnxruntime")
+    ok, msg = sc.probe_onnxruntime()
+    assert ok and "ayrı süreçte" in msg
+
+
+def test_blocked_onnxruntime_falls_back_to_opencv_dnn(ort_unblocked):
+    from ai.yolo_runtime import YoloCableSegmenter
+
+    sc.block_onnxruntime("test: çöktü")
+    seg = YoloCableSegmenter()                    # pakette gelen sentetik model
+    assert seg.available and seg._m.engine.startswith("opencv")
+    assert seg.detect(np.zeros((480, 640, 3), np.uint8)) is not None

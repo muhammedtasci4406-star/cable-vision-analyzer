@@ -129,3 +129,10 @@
   (günlük + QMessageBox, PyQt5'in yakalanmamış hatada sessiz kapanmasını önler).
 - `main.py`: `--check`; her başlatma adımı `[başlatma]` satırı; `_run` hatası günlüğe + pencereye.
 - Python 3.11 ile tam test turu yapıldı.
+
+## v0.15.2 (03.12.2026): onnxruntime çökme koruması
+- Kullanıcının Windows'unda (Python 3.11, onnxruntime 1.32, PyQt5-Qt5 5.15.2) `import onnxruntime` analiz iş
+  parçacığında access violation ile süreci düşürdü. `core/startup_check.prepare_onnxruntime` PyQt5'ten önce:
+  ayrı süreçte dener → başarılıysa ana süreçte önceden içe aktarır, çökerse `block_onnxruntime` (OpenCV dnn).
+- `onnxruntime_blocked()` denetimi: `ai/yolo_runtime._OnnxModel`, `ocr/engine.get_engine`, `training/classifier.onnx_cpu_latency_ms`.
+- `CVA_NO_ONNXRUNTIME=1` elle kapatır. `--check` ayrı süreç denemesini de yapar.

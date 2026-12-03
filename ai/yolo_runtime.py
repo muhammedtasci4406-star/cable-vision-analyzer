@@ -91,6 +91,11 @@ class _OnnxModel:
         self._lock = threading.Lock()
         if prefer in ("auto", "ort"):
             try:
+                from core.startup_check import onnxruntime_blocked
+
+                blocked = onnxruntime_blocked()
+                if blocked:
+                    raise RuntimeError(f"onnxruntime engellendi: {blocked}")
                 import onnxruntime as ort
 
                 so = ort.SessionOptions()

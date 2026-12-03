@@ -3,6 +3,10 @@
 USB/bilgisayar kamerasıyla kablo dış çapı, iç çapı (kesit görüntüsünden) ve
 sargı geometrisini ölçmeyi hedefleyen masaüstü yazılımı.
 
+**v0.15.2 (03.12.2026):** Windows'ta onnxruntime içe aktarılırken oluşan "access violation" çökmesine
+karşı koruma: onnxruntime önce ayrı bir süreçte denenir; çalışıyorsa Qt'den önce yüklenir, çöküyorsa o oturumda
+kapatılır ve modeller OpenCV dnn ile çalışır (program açılır). Elle kapatmak: `set CVA_NO_ONNXRUNTIME=1`.
+
 **v0.15.1 (03.12.2026):** Başlangıç tanılaması: program açılırken her adımı konsola ve
 `logs/cable_vision.log` dosyasına yazar, eksik/çakışan paketleri Türkçe mesajla bildirir, başlangıç hatasını
 pencerede gösterir, yerel (DLL) çökmelerde yığın izini yazar. `python main.py --check` yalnızca ortamı denetler.
