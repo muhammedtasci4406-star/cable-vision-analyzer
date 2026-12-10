@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
     QAction,
     QActionGroup,
@@ -46,6 +46,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -75,6 +76,9 @@ from workspace.project_db import ProjectDB
 
 log = logging.getLogger(__name__)
 
+UI_MODE_SIMPLE = "basit"
+UI_MODE_ADVANCED = "gelismis"
+
 # (etiket, genişlik, yükseklik); -1 = kameraya çözünürlük ayarı gönderme
 RESOLUTION_CHOICES: tuple[tuple[str, int, int], ...] = (
     ("1920 × 1080 (tercih edilen)", 1920, 1080),
@@ -101,6 +105,7 @@ def _muted(text: str) -> QLabel:
 def _scroll(w: QWidget) -> QScrollArea:
     s = QScrollArea()
     s.setWidgetResizable(True)
+    s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)   # v0.16: yatay kaydırma yerine satır kaydırma
     s.setFrameShape(QScrollArea.NoFrame)
     s.setWidget(w)
     return s
@@ -179,8 +184,7 @@ class MainWindow(QMainWindow):
 
         cam_box = QGroupBox("Kamera")
         g = QGridLayout(cam_box)
-        g.addWidget(QLabel("Kamera:"), 0, 0)
-        g.addWidget(self.camera_combo, 0, 1)
+        # v0.16: kamera seçimi araç çubuğunda (iki modda da görünür)
         g.addWidget(self.scan_button, 1, 0, 1, 2)
         g.addWidget(QLabel("Çözünürlük:"), 2, 0)
         g.addWidget(self.resolution_combo, 2, 1)
@@ -340,6 +344,8 @@ class MainWindow(QMainWindow):
             d.setFloating(False)
             self.addDockWidget(area, d)
             d.show()
+        if getattr(self, "ui_mode", UI_MODE_ADVANCED) == UI_MODE_SIMPLE:
+            self.left_dock.hide()
         self.resizeDocks([self.left_dock, self.right_dock], [280, 470], Qt.Horizontal)
         self.resizeDocks([self.bottom_dock], [300], Qt.Vertical)
 
@@ -383,11 +389,28 @@ class MainWindow(QMainWindow):
         self.act_theme = act("Tema", S.SP_DesktopIcon, lambda: self.toggle_theme(), "Koyu / açık tema")
         self.act_layout = act("Yerleşim", S.SP_TitleBarNormalButton, lambda: self.reset_layout(),
                               "Panelleri varsayılan yerleşime döndür")
+        self.act_pdf = act("PDF rapor", S.SP_FileIcon, lambda: self.history_panel.on_export_pdf(),
+                           "Etkin numunenin ölçümlerinden PDF rapor oluştur (Ctrl+P)", "Ctrl+P")
+        self.act_advanced = act("Gelişmiş mod", S.SP_FileDialogDetailedView, lambda on: self.set_ui_mode(
+            UI_MODE_ADVANCED if on else UI_MODE_SIMPLE), "Basit mod: yalnızca ölçüm için gerekenler. "
+            "Gelişmiş mod: çalışma alanı, katalog, yapay zekâ, simülasyon ve tüm ayarlar (Ctrl+G)", "Ctrl+G",
+            checkable=True)
+        # v0.16: kamera seçimi araç çubuğunda; basit modda ayrıntılı eylemler gizlenir (set_ui_mode)
+        self.camera_combo.setToolTip("Kamera")
+        self.camera_combo.setMinimumWidth(300)
+        tb.addWidget(self.camera_combo)
+        self._tb_actions: dict[str, QAction] = {}
+        self._advanced_only_actions = (self.act_scan, self.act_close, self.act_rescan, self.act_save,
+                                       self.act_label, self.act_batch, self.act_sample, self.act_layout)
         for a in (self.act_scan, self.act_open, self.act_close, None, self.act_live, self.act_rescan, None,
-                  self.act_capture, self.act_save, self.act_record, self.act_label, None, self.act_batch,
-                  self.act_sample,
-                  self.act_theme, self.act_layout):
+                  self.act_capture, self.act_save, self.act_record, self.act_pdf, self.act_label, None,
+                  self.act_batch, self.act_sample, self.act_theme, self.act_layout):
             tb.addSeparator() if a is None else tb.addAction(a)
+        # mod düğmesi menü çubuğunun sağ köşesinde: araç çubuğu dar ekranda taşsa da hep görünür
+        self.mode_button = QToolButton()
+        self.mode_button.setDefaultAction(self.act_advanced)
+        self.mode_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.mode_button.setAutoRaise(True)
         self.live_check.toggled.connect(self._sync_live_action)
 
         mb = self.menuBar()
@@ -417,9 +440,14 @@ class MainWindow(QMainWindow):
         m_ai.addAction("Yerleşik dedektöre dön", self.ai_panel.on_detector_revert)
         m_ai.addSeparator()
         m_ai.addAction("Model atölyesi (veri seti, eğitim, model kaydı, anomali)…", self.open_workshop)
+        self.menu_ai = m_ai
         m_sim = mb.addMenu("&Simülasyon")
+        self.menu_sim = m_sim
         m_sim.addAction("Simülasyon penceresi (sanal kablo + sanal kamera)…", self.open_simulation)
+        mb.setCornerWidget(self.mode_button, Qt.TopRightCorner)
         m_view = mb.addMenu("&Görünüm")
+        m_view.addAction(self.act_advanced)
+        m_view.addSeparator()
         grp = QActionGroup(self)
         self.theme_actions = {}
         for t in THEMES:
@@ -433,7 +461,68 @@ class MainWindow(QMainWindow):
             m_view.addAction(d.toggleViewAction())
         m_view.addAction(self.act_layout)
         m_help = mb.addMenu("&Yardım")
+        m_help.addAction("Hızlı başlangıç", self._quick_help)
         m_help.addAction("Hakkında", self._about)
+        self.set_ui_mode(load_ui_value(self.ui_settings_path, "ui_mode", UI_MODE_SIMPLE), save=False)
+
+    # ------------------------------------------------------------ v0.16: basit / gelişmiş mod
+
+    def set_ui_mode(self, mode: str, save: bool = True) -> None:
+        """Basit mod yalnızca ölçüm akışını gösterir: kamera → canlı ölç → kaydet → PDF.
+
+        Hiçbir özellik silinmez; gelişmiş moda geçince her şey (çalışma alanı, katalog, yapay zekâ,
+        simülasyon, kamera özellikleri, görüntü kalitesi, uygunluk paneli) geri gelir.
+        """
+        mode = UI_MODE_ADVANCED if mode == UI_MODE_ADVANCED else UI_MODE_SIMPLE
+        adv = mode == UI_MODE_ADVANCED
+        self.ui_mode = mode
+        if self.act_advanced.isChecked() != adv:
+            self.act_advanced.blockSignals(True)
+            self.act_advanced.setChecked(adv)
+            self.act_advanced.blockSignals(False)
+        for a in self._advanced_only_actions:
+            a.setVisible(adv)
+        self.menu_ai.menuAction().setVisible(adv)
+        self.menu_sim.menuAction().setVisible(adv)
+        # sağ panel: Kamera ayrıntıları ve Yapay Zekâ sekmeleri yalnızca gelişmiş modda
+        self.tabs.setTabVisible(0, adv)
+        self.tabs.setTabVisible(2, adv)
+        if not adv and self.tabs.currentIndex() in (0, 2):
+            self.tabs.setCurrentIndex(1)
+        # ölçüm sekmesi: ayrıntılı ayarlar gizlenir
+        for w in (self._roi_label, self.roi_combo, self._rescan_label, self.rescan_spin, self.rescan_button,
+                  self.scan_info, self._objects_label, self.objects_list, self.detail_label,
+                  self.learn_bg_button, self.clear_bg_button, self.clear_seed_button, self.quality_box,
+                  self._scale_note, self._tol_label, self.tol_spin, self._cat_hint, self._cat_note,
+                  self.conformity_panel, self.diameter_label):
+            w.setVisible(adv)
+        # alt panel: basit modda yalnızca geçmiş ve yakalanan kare
+        for i in range(self.bottom_tabs.count()):
+            w = self.bottom_tabs.widget(i)
+            self.bottom_tabs.setTabVisible(i, adv or w in (self.history_panel,) or i == 3)
+        if not adv and self.bottom_tabs.currentWidget() not in (self.history_panel,) \
+                and self.bottom_tabs.currentIndex() != 3:
+            self.bottom_tabs.setCurrentWidget(self.history_panel)
+        self.left_dock.setVisible(adv)
+        self.left_dock.toggleViewAction().setVisible(adv)
+        for w in (self.undistort_status, self.ai_status_label, self.size_label, self.sample_status):
+            w.setVisible(adv)
+        QTimer.singleShot(0, lambda: self.resizeDocks([self.bottom_dock], [300 if adv else 200], Qt.Vertical))
+        self._update_record_enabled()
+        if save:
+            save_ui_value(self.ui_settings_path, "ui_mode", mode)
+            self.log_event("Arayüz: " + ("gelişmiş mod" if adv else "basit mod"))
+
+    def _quick_help(self) -> None:
+        QMessageBox.information(self, "Hızlı başlangıç", (
+            "1. Araç çubuğundan kamerayı seçin ve Aç'a basın.\n"
+            "2. Canlı analiz'i açın; kabloyu sarı çerçeveye koyun. Gerekirse görüntüde kabloya tıklayın.\n"
+            "3. mm için: Ölçüm sekmesinde çapı bilinen bir pimle ölçek alın veya Kalibrasyon sihirbazını "
+            "kullanın. Ölçek yoksa değerler piksel olarak gösterilir.\n"
+            "4. Ölçümü kaydet: sonuç ve görüntü kaydedilir (basit modda numune otomatik açılır).\n"
+            "5. PDF rapor: kaydedilen ölçümlerden rapor oluşturur.\n\n"
+            "Sargı ve uç kesit analizi Analiz sekmesindedir. Katalog, yapay zekâ, simülasyon ve tüm ayarlar "
+            "için Gelişmiş mod'u açın (Ctrl+G)."))
 
     def _sync_live_action(self, on: bool) -> None:
         if self.act_live.isChecked() != on:
@@ -485,7 +574,8 @@ class MainWindow(QMainWindow):
         live_box = QGroupBox("Canlı Çap Analizi")
         g = QGridLayout(live_box)
         g.addWidget(self.live_check, 0, 0, 1, 2)
-        g.addWidget(QLabel("Çerçeve boyutu:"), 1, 0)
+        self._roi_label = QLabel("Çerçeve boyutu:")
+        g.addWidget(self._roi_label, 1, 0)
         g.addWidget(self.roi_combo, 1, 1)
         self.rescan_spin = QDoubleSpinBox()
         self.rescan_spin.setRange(0.5, 30.0)
@@ -496,14 +586,18 @@ class MainWindow(QMainWindow):
         self.scan_info = QLabel("")
         self.objects_list = QListWidget()
         self.objects_list.setMaximumHeight(110)
-        self.record_button = QPushButton("Ölçümü etkin numuneye kaydet")
+        self.record_button = QPushButton("Ölçümü kaydet")
+        self.record_button.setToolTip("Canlı sonucu ve tam çözünürlüklü kareyi etkin numuneye kaydeder "
+                                      "(basit modda numune otomatik açılır)")
         self.record_button.setEnabled(False)
-        g.addWidget(QLabel("Yeni nesne taraması her:"), 2, 0)
+        self._rescan_label = QLabel("Yeni nesne taraması her:")
+        self._objects_label = QLabel("Bulunan yuvarlak nesneler:")
+        g.addWidget(self._rescan_label, 2, 0)
         g.addWidget(self.rescan_spin, 2, 1)
         g.addWidget(self.rescan_button, 3, 0)
         g.addWidget(self.scan_info, 3, 1)
         g.addWidget(self.diameter_label, 4, 0, 1, 2)
-        g.addWidget(QLabel("Bulunan yuvarlak nesneler:"), 5, 0, 1, 2)
+        g.addWidget(self._objects_label, 5, 0, 1, 2)
         g.addWidget(self.objects_list, 6, 0, 1, 2)
         g.addWidget(self.detail_label, 7, 0, 1, 2)
         g.addWidget(self.record_button, 8, 0, 1, 2)
@@ -561,17 +655,21 @@ class MainWindow(QMainWindow):
         sg.addWidget(self.scale_button, 1, 0)
         sg.addWidget(self.clear_scale_button, 1, 1)
         sg.addWidget(self.scale_label, 2, 0, 1, 2)
-        sg.addWidget(_muted(
+        self._scale_note = _muted(
             "Çapı bilinen bir pim veya kabloyu (kumpasla ölçülmüş) çerçeveye, ölçülecek kabloyla aynı yere ve "
             "aynı yüksekliğe koyun, gerçek çapını girin ve ölçeği alın. Bu tek noktalı ölçek doğrulanmış "
             "kalibrasyon değildir; mm sonuçlar TAHMİNİ olarak işaretlenir. Kamera, mesafe veya odak değişirse "
-            "ölçeği yeniden alın."), 3, 0, 1, 2)
-        self.calib_button = QPushButton("Kalibrasyon sihirbazı (mercek + pim regresyonu)…")
+            "ölçeği yeniden alın.")
+        sg.addWidget(self._scale_note, 3, 0, 1, 2)
+        self.calib_button = QPushButton("Kalibrasyon sihirbazı…")
+        self.calib_button.setToolTip("Mercek düzeltmesi (satranç tahtası) + pim regresyonu D = a·px + b")
         self.calib_button.clicked.connect(lambda: self.open_calibration())
         sg.addWidget(self.calib_button, 4, 0, 1, 2)
 
         # --- katalog
         self.expected_combo = QComboBox()
+        self.expected_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.expected_combo.setMinimumContentsLength(18)
         self._fill_expected_combo()
         self.tol_spin = QDoubleSpinBox()
         self.tol_spin.setRange(0.0, 5.0)
@@ -586,17 +684,21 @@ class MainWindow(QMainWindow):
         cg = QGridLayout(cat_box)
         cg.addWidget(QLabel("Beklenen kablo:"), 0, 0)
         cg.addWidget(self.expected_combo, 0, 1)
-        cg.addWidget(QLabel("Ek tolerans:"), 1, 0)
+        self._tol_label = QLabel("Ek tolerans:")
+        cg.addWidget(self._tol_label, 1, 0)
         cg.addWidget(self.tol_spin, 1, 1)
         cg.addWidget(self.catalog_label, 2, 0, 1, 2)
-        cg.addWidget(QLabel("Uyan tiplerin tamamı alttaki Kablo Kataloğu tablosunda yeşil/sarı "
-                            "işaretlenir."), 3, 0, 1, 2)
-        cg.addWidget(_muted(
+        self._cat_hint = QLabel("Uyan tiplerin tamamı alttaki Kablo Kataloğu tablosunda yeşil/sarı "
+                                "işaretlenir.")
+        cg.addWidget(self._cat_hint, 3, 0, 1, 2)
+        self._cat_note = _muted(
             ("Katalog: " + self.catalog.name + f" ({len(self.catalog.entries)} kaynaklı kayıt). "
              "Yalnızca üretici belgesinden aktarılan veriler; katalog eksiktir. "
              "Dış çap eşleşmesi kablo tipini kanıtlamaz.")
-            if self.catalog is not None else "Katalog yüklenemedi."), 4, 0, 1, 2)
+            if self.catalog is not None else "Katalog yüklenemedi.")
+        cg.addWidget(self._cat_note, 4, 0, 1, 2)
 
+        self.live_box, self.quality_box, self.scale_box, self.cat_box = live_box, quality_box, scale_box, cat_box
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
@@ -635,7 +737,8 @@ class MainWindow(QMainWindow):
         self.sample_status.setText("Numune: " + self.project_panel.active_text())
 
     def _update_record_enabled(self) -> None:
-        ok = (self.project_panel.active_sample is not None and self.live_check.isChecked()
+        has_sample = self.project_panel.active_sample is not None or getattr(self, "ui_mode", "") == UI_MODE_SIMPLE
+        ok = (has_sample and self.live_check.isChecked()
               and self.last_result is not None and self.state == UiState.OPEN)
         self.record_button.setEnabled(ok)
         if hasattr(self, "act_record"):
@@ -643,6 +746,8 @@ class MainWindow(QMainWindow):
 
     def on_record_measurement(self) -> None:
         """Canlı sonucu kaydeder: tam çözünürlüklü kare yakalanır, PNG + veritabanı kaydı yazılır."""
+        if self.project_panel.active_sample is None and getattr(self, "ui_mode", "") == UI_MODE_SIMPLE:
+            self._ensure_quick_sample()
         if self.project_panel.active_sample is None:
             self.on_error("NO_SAMPLE", "Ölçümü kaydetmek için önce bir numune seçin veya oluşturun.")
             return
@@ -657,6 +762,18 @@ class MainWindow(QMainWindow):
             return
         self._pending_record = True
         self.controller.capture()
+
+    def _ensure_quick_sample(self) -> None:
+        """Basit mod: numune seçilmemişse günün "Hızlı ölçüm" numunesi açılır (yoksa oluşturulur)."""
+        import datetime as _dt
+        code = "Hızlı ölçüm " + _dt.date.today().strftime("%d.%m.%Y")
+        for smp in self.workspace.samples():
+            if smp.get("code") == code:
+                self.project_panel.set_active(int(smp["id"]), None)
+                return
+        cat = self.expected_combo.currentData() if hasattr(self, "expected_combo") else None
+        self.project_panel.add_sample(code, catalog_id=cat or None)
+        self.log_event(f"Numune oluşturuldu: {code}")
 
     def _finish_record(self) -> int | None:
         self._pending_record = False

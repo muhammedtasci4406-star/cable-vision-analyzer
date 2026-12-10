@@ -131,3 +131,35 @@ def test_blocked_onnxruntime_falls_back_to_opencv_dnn(ort_unblocked):
     seg = YoloCableSegmenter()                    # pakette gelen sentetik model
     assert seg.available and seg._m.engine.startswith("opencv")
     assert seg.detect(np.zeros((480, 640, 3), np.uint8)) is not None
+
+
+# --- v0.16 -------------------------------------------------------------------------------------------------
+
+
+def test_lock_file_parsed_and_differences_reported(tmp_path):
+    lock = tmp_path / "lock.txt"
+    lock.write_text("# yorum\nnumpy==2.2.6\nPyQt5==5.15.11  # not\nonnxruntime==1.22.1\n", encoding="utf-8")
+    parsed = sc.load_lock(lock)
+    assert parsed == {"numpy": "2.2.6", "pyqt5": "5.15.11", "onnxruntime": "1.22.1"}
+    diff = sc.lock_differences({"numpy": "2.2.6", "PyQt5": "5.15.10", "onnxruntime": "1.32.0"}, parsed)
+    assert diff == ["onnxruntime kurulu 1.32.0, önerilen 1.22.1", "pyqt5 kurulu 5.15.10, önerilen 5.15.11"]
+    assert sc.load_lock(tmp_path / "yok.txt") == {}
+
+
+def test_repo_lock_file_covers_required_packages():
+    lock = sc.load_lock()
+    for _mod, pip_name in sc.REQUIRED:
+        assert pip_name.lower() in lock, pip_name
+
+
+def test_fault_log_always_written_and_previous_crash_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(sc.faulthandler, "enable", lambda **k: None)
+    logs = tmp_path / "logs"
+    assert sc.enable_fault_logging(logs) == logs / sc.CRASH_LOG
+    assert sc.previous_crash(logs) is None
+    sc._fault_file.close()
+    (logs / sc.CRASH_LOG).write_text("Windows fatal exception: access violation\n", encoding="utf-8")
+    assert sc.enable_fault_logging(logs) == logs / sc.CRASH_LOG       # yeni çalıştırma
+    sc._fault_file.close()
+    assert "access violation" in sc.previous_crash(logs)
+    assert (logs / sc.CRASH_LOG).read_text(encoding="utf-8") == ""

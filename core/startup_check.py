@@ -110,6 +110,10 @@ def check_environment(
             f"{', '.join(gui)} kurulu: PyQt5 ile çakışabilir ve pencere açılmadan kapanmaya yol açabilir. "
             f'Düzeltme: {_q(sys.executable)} -m pip uninstall -y {" ".join(gui)} ; '
             f'{_q(sys.executable)} -m pip install --force-reinstall opencv-python-headless')
+    diff = lock_differences(rep.versions, load_lock())
+    if diff:
+        rep.warnings.append("Paket sürümleri önerilenden farklı (" + "; ".join(diff) + "). Sorun olursa "
+                            "BASLAT.bat --onar ile sanal ortamı yeniden kurun.")
     heads = [d for d in HEADLESS_OPENCV if d in rep.versions]
     if len(heads) + len(gui) > 1:
         rep.warnings.append("Birden fazla OpenCV paketi kurulu (" + ", ".join(gui + heads) + "); yalnızca "
@@ -122,29 +126,70 @@ def check_environment(
 _fault_file: IO[str] | None = None
 
 
+CRASH_LOG = "cokme_kaydi.log"
+PREVIOUS_CRASH_LOG = "cokme_kaydi_onceki.log"
+
+
 def enable_fault_logging(logs_dir: Path) -> Path | None:
     """Yerel çökmelerin (erişim ihlali, DLL hatası) yığın izini görünür kıl.
 
-    Konsol varsa iz konsola yazılır (kullanıcı ekranda görür). Konsol yoksa (pythonw, kısayol)
-    ``logs/cokme_kaydi.log`` dosyasına yazılır. Dönen değer: dosya kullanıldıysa yolu, yoksa None.
+    v0.16: iz HER ZAMAN ``logs/cokme_kaydi.log`` dosyasına yazılır (konsol olsa da), böylece kullanıcının
+    konsol çıktısını kopyalaması gerekmez. Önceki çalıştırmanın dosyası boş değilse
+    ``cokme_kaydi_onceki.log`` olarak saklanır (bkz. ``previous_crash``). Dosya açılamazsa konsola yazılır.
+    Dönen değer: kullanılan dosyanın yolu, dosya açılamadıysa None.
     """
     global _fault_file
+    path = Path(logs_dir) / CRASH_LOG
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > 0:
+            os.replace(path, path.with_name(PREVIOUS_CRASH_LOG))
+        _fault_file = open(path, "w", encoding="utf-8")       # noqa: SIM115 – süreç boyunca açık kalmalı
+        faulthandler.enable(file=_fault_file, all_threads=True)
+        return path
+    except OSError:
+        pass
     stream = sys.stderr
     if stream is not None:
         try:
             stream.fileno()
             faulthandler.enable(file=stream, all_threads=True)
-            return None
         except (AttributeError, OSError, ValueError):
             pass
-    path = Path(logs_dir) / "cokme_kaydi.log"
+    return None
+
+
+def previous_crash(logs_dir: Path, max_chars: int = 4000) -> str | None:
+    """Önceki çalıştırma yerel bir çökmeyle bittiyse yığın izinin metni (yoksa None)."""
+    path = Path(logs_dir) / PREVIOUS_CRASH_LOG
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _fault_file = open(path, "w", encoding="utf-8")       # noqa: SIM115 – süreç boyunca açık kalmalı
-        faulthandler.enable(file=_fault_file, all_threads=True)
-        return path
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
         return None
+    return text[-max_chars:] if text else None
+
+
+def load_lock(path: Path | None = None) -> dict[str, str]:
+    """``requirements-lock.txt`` içindeki ``paket==sürüm`` satırları (küçük harf paket adıyla)."""
+    path = path or Path(__file__).resolve().parent.parent / "requirements-lock.txt"
+    out: dict[str, str] = {}
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = line.split("#", 1)[0].strip()
+        if "==" in line:
+            name, ver = line.split("==", 1)
+            out[name.strip().lower()] = ver.strip()
+    return out
+
+
+def lock_differences(versions: dict[str, str], lock: dict[str, str]) -> list[str]:
+    """Kurulu sürümü kilit dosyasından farklı paketler: ``"paket kurulu X, önerilen Y"``."""
+    low = {k.lower(): v for k, v in versions.items()}
+    return [f"{name} kurulu {low[name]}, önerilen {want}" for name, want in sorted(lock.items())
+            if name in low and low[name] != want]
 
 
 def show_error_dialog(title: str, text: str, details: str = "") -> bool:

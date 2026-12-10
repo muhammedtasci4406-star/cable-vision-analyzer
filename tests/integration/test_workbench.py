@@ -25,6 +25,7 @@ def bench(qtbot, tmp_path):
     ctrl = CameraController(CAM_CFG, factory, grab_interval_ms=10)
     ctrl.start()
     win = MainWindow(ctrl, cfg)
+    win.set_ui_mode("gelismis", save=False)      # v0.16: tezgâh testleri gelişmiş modda
     qtbot.addWidget(win)
     win.show()
     yield win, tmp_path

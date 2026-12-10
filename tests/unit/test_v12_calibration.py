@@ -42,7 +42,7 @@ def _render_board(rvec, tvec, ss: int = 2) -> np.ndarray:
     for dy in off:
         for dx in off:
             p = np.stack([(xs + dx).ravel(), (ys + dy).ravel()], 1).reshape(-1, 1, 2)
-            n = cv2.undistortPoints(p, K_TRUE, D_TRUE, criteria=_CRIT).reshape(-1, 2)
+            n = _undistort_iter(p).reshape(-1, 2)
             uvw = Hinv @ np.vstack([n.T, np.ones(len(n))])
             u, v = uvw[0] / uvw[2], uvw[1] / uvw[2]
             # İç köşe (0,0) tahta koordinatı (0,0); kareler −SQ'dan başlar (dış çerçeve beyaz)
@@ -53,6 +53,13 @@ def _render_board(rvec, tvec, ss: int = 2) -> np.ndarray:
             acc += val.reshape(H, W)
     img = (acc / (ss * ss)).astype(np.uint8)
     return cv2.GaussianBlur(img, (3, 3), 0.6)
+
+
+def _undistort_iter(p):
+    """Tam yakınsamalı undistort: OpenCV 4.x undistortPointsIter, 5.x undistortPoints(criteria=)."""
+    if hasattr(cv2, "undistortPointsIter"):
+        return cv2.undistortPointsIter(p, K_TRUE, D_TRUE, None, None, _CRIT)
+    return cv2.undistortPoints(p, K_TRUE, D_TRUE, criteria=_CRIT)
 
 
 def _views() -> list[np.ndarray]:

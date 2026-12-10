@@ -22,7 +22,7 @@ from pathlib import Path
 
 from config import DEFAULT_CONFIG, SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
 from core.startup_check import (check_environment, enable_fault_logging, install_exception_hooks,
-                                prepare_onnxruntime, probe_onnxruntime, show_error_dialog)
+                                prepare_onnxruntime, previous_crash, probe_onnxruntime, show_error_dialog)
 
 log = logging.getLogger("main")
 
@@ -65,7 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     crash_file = enable_fault_logging(config.paths.logs_dir)
     _say(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} başlatılıyor (günlük: {log_path})")
     if crash_file:
-        _say(f"Konsol yok; çökme kaydı: {crash_file}")
+        _say(f"Yerel çökme kaydı: {crash_file}")
+    prev = previous_crash(config.paths.logs_dir)
+    if prev:
+        log.warning("[başlatma] Önceki çalıştırma yerel bir çökmeyle kapanmış "
+                    "(logs/cokme_kaydi_onceki.log). Son satırlar:\n%s", prev[-1500:])
 
     env = check_environment()
     for line in env.as_text().splitlines():

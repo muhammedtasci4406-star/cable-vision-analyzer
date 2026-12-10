@@ -88,7 +88,18 @@ Python 3.11 de çalışır (`py -3.11 -m venv .venv`). Paketler hangi Python ile
 kurulmalıdır; VS Code'da sağ alttaki yorumlayıcı `.venv` olmalıdır.
 
 En kolay yol: proje klasöründeki **`BASLAT.bat`** dosyasına çift tıklayın. İlk açılışta `.venv` kurulur ve
-paketler yüklenir; program hata ile kapanırsa pencere açık kalır (`BASLAT.bat --fake-camera` kamerasız açar).
+paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hata ile kapanırsa pencere açık kalır
+ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
+`BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
+
+### Basit ve gelişmiş mod (v0.16)
+
+Program **basit modda** açılır: kamera seçimi, Canlı analiz, Yakala, Ölçümü kaydet, PDF rapor; sağda Ölçüm
+(ölçek, beklenen kablo) ve Analiz (sargı, uç kesit) sekmeleri; altta ölçüm geçmişi. Basit modda numune
+seçmeden kaydedilebilir (günün "Hızlı ölçüm" numunesi otomatik açılır). Çalışma alanı, katalog tablosu,
+bildirimler, yapay zekâ, simülasyon, kamera özellikleri ve görüntü kalitesi ayarları için sağ üstteki
+**Gelişmiş mod** düğmesine basın (Ctrl+G). Seçim `results/arayuz.json` dosyasında saklanır. Ayrıntı:
+`docs/V016_SADE_ARAYUZ_VE_WINDOWS.md`.
 
 ### Program açılmıyorsa
 
@@ -161,5 +172,7 @@ Kontrol listesi: `docs/FAZ0_KAPANIS_RAPORU.md` Bölüm 5.3.
 
 Geliştirme ortamı (Linux, kamerasız): Python 3.13.18, opencv-python-headless 5.1.0,
 numpy 2.5.3, PyQt5 5.15.11, openpyxl, reportlab 5.0.1, pytest 9.1.1, pytest-qt 4.5.0, pypdf 6.17.0;
-isteğe bağlı rapidocr-onnxruntime 1.2.3 + onnxruntime 1.29. Windows + Python 3.12
-üzerinde henüz test edilmedi.
+isteğe bağlı rapidocr-onnxruntime 1.2.3 + onnxruntime 1.29. v0.16: `requirements-lock.txt`
+sürümleriyle (numpy 2.2.6, opencv-python-headless 5.1.0.95, PyQt5 5.15.11, onnxruntime 1.22.1) test takımı
+Python 3.11'de de çalıştırıldı; bu sürümlerin Windows (win_amd64) paketleri Python 3.11/3.12/3.13 için mevcut.
+Windows üzerinde henüz test edilmedi.
