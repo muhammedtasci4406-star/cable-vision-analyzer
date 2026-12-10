@@ -237,6 +237,13 @@ class MainWindow(QMainWindow):
         self.analysis_panel.catalog_provider = lambda: self.catalog
         self.analysis_panel.expected_cores_provider = self._expected_cores
         self.tabs.addTab(_scroll(self.analysis_panel), "Analiz")
+        # v0.17: üretim modu (GEÇ / KAL)
+        from interface.production_panel import ProductionPanel
+        self.production_panel = ProductionPanel()
+        self.production_panel.expected_spec_provider = self._expected_spec
+        self.production_panel.record_requested.connect(self._auto_record)
+        self.production_panel.log.connect(lambda t: self.log_event(t))
+        self.tabs.addTab(_scroll(self.production_panel), "Üretim")
         self.tabs.setMinimumWidth(430)
 
         # --- orta: canlı görüntü
@@ -276,6 +283,8 @@ class MainWindow(QMainWindow):
         self._unread = 0
         self.history_panel = HistoryPanel(self.workspace)
         self.history_panel.open_image.connect(self._show_saved_image)
+        self.history_panel.branding_provider = self.report_header        # v0.17 kurumsal şablon
+        self.history_panel.operator_provider = self.current_operator
         self.bottom_tabs = QTabWidget()
         self.bottom_tabs.addTab(self.catalog_panel, "Kablo Kataloğu")
         self.bottom_tabs.addTab(self.notification_panel, "Bildirimler")
@@ -419,6 +428,7 @@ class MainWindow(QMainWindow):
         m_file.addAction(self.act_save)
         m_file.addAction(self.act_batch)
         m_file.addAction("PDF rapor…", self.history_panel.on_export_pdf)
+        m_file.addAction("Rapor şablonu (firma, logo, imza)…", self.open_branding)
         m_file.addAction("Ölçümleri CSV dışa aktar…", self.history_panel.on_export_csv)
         m_file.addAction("Doğrulama klasörüne aktar…", self.history_panel.on_export_validation)
         m_file.addSeparator()
@@ -431,6 +441,8 @@ class MainWindow(QMainWindow):
             m_meas.addAction(a)
         m_meas.addSeparator()
         m_meas.addAction("Kalibrasyon…", self.open_calibration)
+        m_meas.addAction("Doğrulama sihirbazı (%90 hedefi, Gage R&R)…", self.open_validation)
+        self.menu_meas = m_meas
         m_ai = mb.addMenu("&Yapay Zekâ")
         m_ai.addAction(self.act_label)
         m_ai.addAction("Modeli eğit ve değerlendir", self.ai_panel.start_training)
@@ -602,6 +614,20 @@ class MainWindow(QMainWindow):
         g.addWidget(self.objects_list, 6, 0, 1, 2)
         g.addWidget(self.detail_label, 7, 0, 1, 2)
         g.addWidget(self.record_button, 8, 0, 1, 2)
+        # v0.17: iki yönlü ölçüm (0° / 90°)
+        from measurement.two_direction import TwoDirectionMeasurement
+        self.two_dir = TwoDirectionMeasurement()
+        self.two_dir_button = QPushButton("İki yönlü ölç: 0° al")
+        self.two_dir_button.setToolTip("Kabloyu ölçün (0°), sonra kendi ekseni etrafında 90° döndürüp yeniden "
+                                       "basın. Ortalama çap ve ovalite bir sonraki kayda eklenir.")
+        self.two_dir_reset = QPushButton("Sıfırla")
+        self.two_dir_label = QLabel("")
+        self.two_dir_label.setWordWrap(True)
+        g.addWidget(self.two_dir_button, 12, 0)
+        g.addWidget(self.two_dir_reset, 12, 1)
+        g.addWidget(self.two_dir_label, 13, 0, 1, 2)
+        self.two_dir_button.clicked.connect(self.on_two_direction)
+        self.two_dir_reset.clicked.connect(self.reset_two_direction)
         # v0.8: kabloyu bulmayı sağlamlaştırma
         self.learn_bg_button = QPushButton("Zemini öğren (kablo yokken)")
         self.learn_bg_button.setToolTip("Kabloyu görüntüden çıkarın ve basın: 8 karenin ortalaması zemin olarak "
@@ -732,6 +758,8 @@ class MainWindow(QMainWindow):
         self.clear_scale_button.clicked.connect(self.on_clear_scale)
         self.expected_combo.currentIndexChanged.connect(lambda _: self._update_catalog_check())
         self.expected_combo.currentIndexChanged.connect(lambda _: self._update_conformity_product())
+        self.expected_combo.currentIndexChanged.connect(
+            lambda _: hasattr(self, "production_panel") and self.production_panel.refresh_spec())
         self.tol_spin.valueChanged.connect(lambda _: self._update_catalog_check())
         self.rescan_spin.valueChanged.connect(self.controller.set_rescan_interval)
         self.avg_spin.valueChanged.connect(self.on_average_changed)
@@ -779,6 +807,52 @@ class MainWindow(QMainWindow):
         self._pending_record = True
         self.controller.capture()
 
+    def _expected_spec(self):
+        from measurement.production import Spec
+        eid = self.expected_combo.currentData() if hasattr(self, "expected_combo") else None
+        e = self.catalog.get(eid) if (eid and self.catalog is not None) else None
+        if e is None:
+            return None
+        return Spec(e.outer_diameter_min_mm, e.outer_diameter_max_mm, e.designation)
+
+    def _auto_record(self) -> None:
+        if self.state != UiState.OPEN or self._pending_record:
+            return
+        self._auto_recording = True
+        self.on_record_measurement()
+
+    def on_two_direction(self) -> None:
+        r = self.last_result
+        if r is None or not self.live_check.isChecked():
+            self.on_error("NO_MEASUREMENT", "İki yönlü ölçüm için canlı çap analizini açın.")
+            return
+        mm = r.diameter_mm
+        try:
+            if self.two_dir.complete:
+                self.two_dir.reset()
+            if mm.value is not None:
+                self.two_dir.add(mm.value, "mm", mm.expanded_uncertainty, mm.calibration_id)
+            else:
+                self.two_dir.add(r.diameter_px.value, "px", r.diameter_px.expanded_uncertainty, None)
+        except ValueError as exc:
+            self.on_error("TWO_DIRECTION", str(exc))
+            return
+        self._update_two_direction_ui()
+
+    def reset_two_direction(self) -> None:
+        self.two_dir.reset()
+        self._update_two_direction_ui()
+
+    def _update_two_direction_ui(self) -> None:
+        nxt = self.two_dir.next_angle
+        self.two_dir_button.setText("İki yönlü ölç: " + (f"{nxt}° al" if nxt is not None else "yeniden başlat"))
+        if not self.two_dir.readings:
+            self.two_dir_label.setText("")
+        elif self.two_dir.complete:
+            self.two_dir_label.setText(self.two_dir.summary_tr() + " — bir sonraki kayda eklenecek.")
+        else:
+            self.two_dir_label.setText(self.two_dir.summary_tr() + ". Kabloyu 90° döndürüp yeniden basın.")
+
     def _ensure_quick_sample(self) -> None:
         """Basit mod: numune seçilmemişse günün "Hızlı ölçüm" numunesi açılır (yoksa oluşturulur)."""
         import datetime as _dt
@@ -813,6 +887,19 @@ class MainWindow(QMainWindow):
             live["anomaly"] = anomaly
         if self.analysis_panel.results:
             live["analyses"] = {k: dict(v) for k, v in self.analysis_panel.results.items()}
+        # v0.17: iki yönlü ölçüm, üretim kararı, kullanıcı
+        if self.two_dir.complete:
+            live["two_direction"] = self.two_dir.result()
+            self.reset_two_direction()
+        prod = self.production_panel.as_dict()
+        if prod:
+            live["production"] = prod
+            if not getattr(self, "_auto_recording", False):
+                from measurement.production import Verdict
+                self.production_panel.count_manual(Verdict(prod["verdict"]))
+        self._auto_recording = False
+        if self.current_operator():
+            live["operator"] = self.current_operator()
         sample = self.workspace.sample(self.project_panel.active_sample) or {}
         code = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sample.get("code", "numune"))
         path = None
@@ -838,7 +925,9 @@ class MainWindow(QMainWindow):
                                                                    ws.anomaly_overlay))
                 except ImageSaveError as exc:
                     self.log_event(f"Anomali çizimi kaydedilemedi: {exc.message_tr}")
-        mid = self.workspace.add_measurement(session_id, live, self.captured_catalog_check,
+        from measurement.multi_cue import Cues, apply_to_check_dict
+        cc = apply_to_check_dict(self.captured_catalog_check, self.catalog, Cues.from_analyses(live.get("analyses")))
+        mid = self.workspace.add_measurement(session_id, live, cc,
                                              str(path) if path else None)
         self.last_measurement_id = mid
         self.project_panel.reload()
@@ -933,6 +1022,33 @@ class MainWindow(QMainWindow):
         return self.workshop
 
     # ------------------------------------------------- kalibrasyon (v0.14)
+
+    def open_validation(self):
+        from interface.validation_dialog import ValidationDialog
+        dlg = ValidationDialog(self.workspace, self, operator_provider=self.current_operator,
+                               header_provider=self.report_header)
+        self.validation_dialog = dlg
+        dlg.show()
+        return dlg
+
+    def current_operator(self) -> str:
+        """Etkin kullanıcı adı (v0.17 kullanıcı girişi; yoksa boş)."""
+        return getattr(self, "operator_name", "") or ""
+
+    def branding_path(self) -> Path:
+        return Path(self.config.paths.results_dir) / "rapor_sablonu.json"
+
+    def report_header(self):
+        """(Branding, dosya yolu): v0.17 kurumsal PDF şablonu (ayarlanmamışsa Branding.configured False)."""
+        from reports.branding import Branding
+        return Branding.load(self.branding_path()), self.branding_path()
+
+    def open_branding(self):
+        from interface.branding_dialog import BrandingDialog
+        dlg = BrandingDialog(self.branding_path(), self)
+        self.branding_dialog = dlg
+        dlg.show()
+        return dlg
 
     def open_calibration(self):
         """Kalibrasyon sihirbazı (modsuz). Kayıtlar ``results/kalibrasyon`` klasöründe."""
@@ -1313,6 +1429,7 @@ class MainWindow(QMainWindow):
         self._update_record_enabled()
         self._update_catalog_check()
         self.conformity_panel.update_result(result)
+        self.production_panel.update_result(result)
 
     def _update_objects_list(self, result: LiveDiameterResult) -> None:
         k = self.scale.mm_per_px if (self.scale is not None and self.scale.kind.value == "ROUND") else None
@@ -1503,8 +1620,13 @@ class MainWindow(QMainWindow):
     def _show_matches(self, res: CatalogCheckResult) -> None:
         """Uygun kablo listesini ve canlı görüntü altındaki özet satırı günceller."""
         from measurement.catalog_check import CatalogMatchStatus as _MS
-        top = res.candidates[:8]
-        ids = (res.match_status.value, res.core_count, tuple(c.entry.id for c in top))
+        from measurement.multi_cue import Cues, rank
+        cues = Cues.from_analyses(self.analysis_panel.results) if hasattr(self, "analysis_panel") else Cues()
+        ranked = rank(res.candidates, cues) if cues.any else None
+        self.last_ranked = ranked
+        top = [r for r in (ranked or [])[:8]] if ranked is not None else res.candidates[:8]
+        ids = (res.match_status.value, res.core_count, tuple(c.entry.id for c in top),
+               tuple(round(getattr(c, "combined", c.score), 3) for c in top))
         base = diameter_text(self.last_result) if self.last_result is not None else "—"
         if res.match_status in (_MS.NOT_CALIBRATED, _MS.NOT_MEASURED):
             short = "Katalog: mm ölçek gerekli" if res.match_status is _MS.NOT_CALIBRATED else "Katalog: —"
@@ -1533,10 +1655,16 @@ class MainWindow(QMainWindow):
             return
         for c in top:
             e = c.entry
-            cores = "" if res.core_count is None else (" ✓damar" if e.core_count == res.core_count else
-                                                       " damar: VERİ YOK")
+            if ranked is not None:
+                extra = f" · birleşik {format_number(c.combined, 2)}" + (" · " + ", ".join(c.reasons)
+                                                                          if c.reasons else "")
+                dscore = c.diameter_score
+            else:
+                extra = "" if res.core_count is None else (" ✓damar" if e.core_count == res.core_count else
+                                                           " damar: VERİ YOK")
+                dscore = c.score
             txt = (f"{e.designation} · {format_number(e.outer_diameter_min_mm, 2)}–"
-                   f"{format_number(e.outer_diameter_max_mm, 2)} mm · skor {format_number(c.score, 2)}{cores}")
+                   f"{format_number(e.outer_diameter_max_mm, 2)} mm · skor {format_number(dscore, 2)}{extra}")
             from PyQt5.QtWidgets import QListWidgetItem
             it = QListWidgetItem(txt)
             it.setData(Qt.UserRole, e.id)

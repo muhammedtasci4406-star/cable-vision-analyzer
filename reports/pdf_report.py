@@ -213,6 +213,30 @@ def _measurement_story(db, m: dict, st: dict) -> list:
     for n in notes:
         story.append(Paragraph("Not: " + _esc(n), st["small"]))
 
+    # --- v0.17: iki yönlü ölçüm ve üretim kararı
+    td = res.get("two_direction")
+    if td:
+        nd = 3 if td.get("unit") == "mm" else 1
+        story.append(Paragraph("İki yönlü ölçüm (0° / 90°)", st["h2"]))
+        story.append(_kv([
+            ("0° / 90°", f"{_num(td.get('d0'), nd)} / {_num(td.get('d90'), nd)} {td.get('unit')}"),
+            ("Ortalama", f"{_num(td.get('mean'), nd)} {td.get('unit')}"
+                         + (f" ± {_num(td.get('expanded_uncertainty'), nd)}" if td.get("expanded_uncertainty")
+                            is not None else "")),
+            ("Ovalite", f"%{_num(td.get('ovality_pct'), 2)}"),
+        ], st))
+    prod = res.get("production")
+    if prod:
+        spec = prod.get("spec") or {}
+        story.append(Paragraph("Üretim kararı", st["h2"]))
+        story.append(_kv([
+            ("Karar", prod.get("verdict_tr") or prod.get("verdict") or "—"),
+            ("Sınır", f"{_num(spec.get('lower_mm'))} – {_num(spec.get('upper_mm'))} mm "
+                      f"{('(' + spec['label'] + ')') if spec.get('label') else ''}" if spec else "—"),
+        ], st))
+    if res.get("operator"):
+        story.append(Paragraph("Ölçen: " + _esc(res["operator"]), st["small"]))
+
     # --- katalog
     story.append(Paragraph("Katalog karşılaştırması", st["h2"]))
     if not cc:
@@ -287,8 +311,11 @@ def _sample_story(db, sample_id: int, st: dict) -> list:
 
 
 def build_measurement_report(db, measurement_ids: Iterable[int], path: str | Path, title: str | None = None,
-                             operator: str = "") -> Path:
-    """Seçili ölçümlerden PDF rapor üretir ve dosya yolunu döndürür."""
+                             operator: str = "", branding=None, branding_path: str | Path | None = None) -> Path:
+    """Seçili ölçümlerden PDF rapor üretir ve dosya yolunu döndürür.
+
+    ``branding`` (v0.17, ``reports.branding.Branding``): ayarlıysa firma başlığı, rapor numarası, QR kod ve
+    imza alanı eklenir; ``branding_path`` verilirse rapor sayacı oraya yazılır."""
     register_fonts()
     st = _styles()
     ids = list(dict.fromkeys(int(i) for i in measurement_ids))
@@ -300,8 +327,16 @@ def build_measurement_report(db, measurement_ids: Iterable[int], path: str | Pat
     path.parent.mkdir(parents=True, exist_ok=True)
     now = _dt.datetime.now()
 
-    story: list = [Paragraph(_esc(title or "Kablo Ölçüm Raporu"), st["title"]),
-                   _kv([("Yazılım", f"{SOFTWARE_NAME} {SOFTWARE_VERSION}"),
+    story: list = []
+    report_no = None
+    if branding is not None and branding.configured:
+        from reports.branding import content_digest, header_flowables
+        report_no = branding.next_report_no(branding_path)
+        digest = content_digest([[m["id"], m.get("time"), m.get("diameter_mm")] for m in rows])
+        story += header_flowables(branding, st, report_no, digest)
+    story += [Paragraph(_esc(title or "Kablo Ölçüm Raporu"), st["title"]),
+                   _kv(([("Rapor no", report_no)] if report_no else []) +
+                       [("Yazılım", f"{SOFTWARE_NAME} {SOFTWARE_VERSION}"),
                         ("Rapor tarihi", now.strftime("%d.%m.%Y %H:%M")),
                         ("Ölçüm sayısı", str(len(rows))),
                         ("Hazırlayan", operator or "—")], st),
@@ -315,6 +350,9 @@ def build_measurement_report(db, measurement_ids: Iterable[int], path: str | Pat
                       _enum_tr(ExpectedCheckStatus, m.get("expected_status"))])
     story += [Paragraph("Özet", st["h1"]),
               _table(srows, st, [1.1 * cm, 2.4 * cm, 2.4 * cm, 1.9 * cm, 4.2 * cm, 3.2 * cm, 2 * cm])]
+    if branding is not None and branding.configured:
+        from reports.branding import signature_flowables
+        story += signature_flowables(branding, st, operator)
 
     for m in rows:
         story += [PageBreak()] + _measurement_story(db, m, st)
@@ -331,8 +369,9 @@ def build_measurement_report(db, measurement_ids: Iterable[int], path: str | Pat
         canvas.saveState()
         canvas.setFont(FONT, 7)
         canvas.setFillColor(colors.HexColor("#666666"))
-        canvas.drawString(1.5 * cm, 1 * cm, f"{SOFTWARE_NAME} {SOFTWARE_VERSION} · {now:%d.%m.%Y %H:%M} · "
-                                            "Doğrulanmamış sistem: mm değerleri TAHMİNİ")
+        canvas.drawString(1.5 * cm, 1 * cm, (f"{report_no} · " if report_no else "")
+                          + f"{SOFTWARE_NAME} {SOFTWARE_VERSION} · {now:%d.%m.%Y %H:%M} · "
+                          "Doğrulanmamış sistem: mm değerleri TAHMİNİ")
         canvas.drawRightString(A4[0] - 1.5 * cm, 1 * cm, f"Sayfa {doc.page}")
         canvas.restoreState()
 

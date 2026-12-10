@@ -154,7 +154,10 @@ class HistoryPanel(QWidget):
     def export_pdf(self, path: str | Path, ids: list[int] | None = None) -> Path:
         from reports.pdf_report import build_measurement_report
 
-        return build_measurement_report(self.db, ids if ids is not None else self.report_ids(), path)
+        b, bpath = self.branding_provider() if getattr(self, "branding_provider", None) else (None, None)
+        op = self.operator_provider() if getattr(self, "operator_provider", None) else ""
+        return build_measurement_report(self.db, ids if ids is not None else self.report_ids(), path,
+                                        operator=op, branding=b, branding_path=bpath)
 
     def on_export_pdf(self) -> None:
         ids = self.report_ids()

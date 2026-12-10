@@ -1,5 +1,5 @@
 @echo off
-rem Cable Vision Analyzer - Windows baslatici (v0.16)
+rem Cable Vision Analyzer - Windows baslatici (v0.17)
 rem Ilk calistirmada .venv sanal ortamini kurar, paketleri SABIT surumlerle (requirements-lock.txt) yukler,
 rem sonra programi acar. Sistemdeki baska Python paketleri (ornegin opencv-python) bu ortami etkilemez.
 rem Ornekler:
@@ -49,6 +49,10 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+echo [kurulum] Kilif baskisi okuma (OCR) paketleri kuruluyor...
+".venv\Scripts\python.exe" -m pip install -r requirements-ocr.txt -c requirements-lock.txt >> logs\kurulum.log 2>&1
+".venv\Scripts\python.exe" -m pip install --no-deps rapidocr-onnxruntime==1.2.3 >> logs\kurulum.log 2>&1
+if errorlevel 1 echo [kurulum] UYARI: OCR kurulamadi; program OCR olmadan calisir. Ayrinti: logs\kurulum.log
 copy /y requirements-lock.txt ".venv\kilit.txt" >nul
 echo [kurulum] Tamam.
 

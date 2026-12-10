@@ -11,3 +11,10 @@ PyQt5-sip==12.17.0
 openpyxl==3.1.5
 reportlab==4.4.4
 onnxruntime==1.22.1
+# v0.17: kılıf baskısı okuma (OCR) varsayılan olarak kurulur (BASLAT.bat). rapidocr kendisi --no-deps kurulur.
+pyclipper==1.4.0
+Shapely==2.2.0
+PyYAML==6.0.4
+six==1.17.0
+Pillow==11.3.0
+rapidocr-onnxruntime==1.2.3
