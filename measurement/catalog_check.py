@@ -92,6 +92,12 @@ class CatalogCheckResult:
     interval_mm: tuple[float, float] | None
     estimated: bool                    # ölçüm doğrulanmamış (ör. hızlı ölçek)
     notes: tuple[str, ...] = field(default_factory=tuple)
+    core_count: int | None = None      # v0.16.1: süzmede kullanılan damar sayısı (uç kesitten), yoksa None
+    excluded_by_cores: int = 0         # çapı uyup damar sayısı uymadığı için elenen kayıt sayısı
+
+    @property
+    def best(self) -> Candidate | None:
+        return self.candidates[0] if self.candidates else None
 
     @property
     def summary_tr(self) -> str:
@@ -115,6 +121,8 @@ class CatalogCheckResult:
             "interval_mm": list(self.interval_mm) if self.interval_mm else None,
             "estimated": self.estimated,
             "notes": list(self.notes),
+            "core_count": self.core_count,
+            "excluded_by_cores": self.excluded_by_cores,
         }
 
 
@@ -124,7 +132,14 @@ def check_against_catalog(
     expected_id: str | None = None,
     extra_tolerance_mm: float = 0.0,
     max_candidates: int = 12,
+    core_count: int | None = None,
 ) -> CatalogCheckResult:
+    """Ölçülen dış çapa uyan katalog kayıtları.
+
+    ``core_count`` (v0.16.1): uç kesit analizinden bilinen damar sayısı. Verilirse damar sayısı katalogda
+    yazılı olup farklı olan kayıtlar elenir; damar sayısı katalogda yazmayan (VERİ YOK) kayıtlar kalır ama
+    damar sayısı eşleşenlerden sonra sıralanır.
+    """
     expected = catalog.get(expected_id) if expected_id else None
 
     if measured.value is None:
@@ -152,13 +167,20 @@ def check_against_catalog(
         notes.append("Ölçüm doğrulanmış kalibrasyona dayanmıyor; eşleşme tahminidir.")
 
     cands = []
+    excluded = 0
     for e in catalog.entries:
         if hi >= e.outer_diameter_min_mm and lo <= e.outer_diameter_max_mm:
+            if core_count is not None and e.core_count is not None and e.core_count != core_count:
+                excluded += 1
+                continue
             cands.append(Candidate(e, v - e.outer_diameter_nominal_mm,
                                    lo >= e.outer_diameter_min_mm and hi <= e.outer_diameter_max_mm,
                                    diameter_consistency_score(v, u, e)))
-    cands.sort(key=lambda c: (-round(c.score, 6), c.entry.id != expected_id, not c.fully_inside,
-                              abs(c.deviation_from_nominal_mm)))
+    cands.sort(key=lambda c: (core_count is not None and c.entry.core_count is None, -round(c.score, 6),
+                              c.entry.id != expected_id, not c.fully_inside, abs(c.deviation_from_nominal_mm)))
+    if core_count is not None:
+        notes.append(f"Uç kesitte {core_count} damar sayıldı (doğrulanmamış); "
+                     f"çapı uyup damar sayısı farklı {excluded} kayıt elendi.")
     if not cands:
         ms = CatalogMatchStatus.NO_MATCH
     elif len(cands) == 1:
@@ -177,4 +199,4 @@ def check_against_catalog(
         else:
             es = ExpectedCheckStatus.BORDERLINE
     return CatalogCheckResult(ms, tuple(cands[:max_candidates]), expected, es, in_c,
-                              (lo, hi), estimated, tuple(notes))
+                              (lo, hi), estimated, tuple(notes), core_count, excluded)

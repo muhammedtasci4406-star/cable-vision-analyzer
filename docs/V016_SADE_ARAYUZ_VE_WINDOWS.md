@@ -59,3 +59,15 @@ Ekran görüntüleri (sahte kamera): `docs/v016_basit_mod.png`, `docs/v016_gelis
 Yeni: `tests/integration/test_v16_simple_mode.py` (3 test: varsayılan basit mod, gelişmiş moda geçiş ve
 kalıcılık, numunesiz kayıt), `tests/unit/test_startup_check.py` (+3 test: kilit dosyası, sürüm farkı,
 çökme kaydı). Çalışma tezgâhı testleri gelişmiş modda çalışır.
+
+## 5. v0.16.1 — Katalogda uygun kabloyu gösterme
+
+* Ölçüm sekmesinde "Uygun kablolar" listesi (en çok 8 aday; çap aralığı ve tutarlılık skoru; çift tık =
+  beklenen kablo). Katalog kutusu canlı ölçümün hemen altına taşındı.
+* Canlı görüntü altındaki satır en iyi adayı gösterir: `Katalog: <kablo> (+N aday) · TAHMİNİ`.
+* `check_against_catalog(..., core_count=)`: uç kesitte sayılan damar sayısı, katalogda damar sayısı farklı
+  olan kayıtları eler; damar sayısı VERİ YOK olanlar sona alınır. `CatalogCheckResult.core_count`,
+  `excluded_by_cores`, `best`.
+* Koyu temada nötr katalog sonucu görünmüyordu (#222 renk) — düzeltildi.
+* Testler: `tests/unit/test_v161_catalog_match.py`, `test_main_window.py` genişletildi. 482 geçti.
+* Doğruluk hedefi ve özellik önerileri: `rapor/DOGRULUK_HEDEFI_VE_OZELLIK_ONERILERI_v0161.md`.

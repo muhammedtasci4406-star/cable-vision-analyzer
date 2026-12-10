@@ -504,6 +504,7 @@ class MainWindow(QMainWindow):
                 and self.bottom_tabs.currentIndex() != 3:
             self.bottom_tabs.setCurrentWidget(self.history_panel)
         self.left_dock.setVisible(adv)
+        self.bottom_dock.setMaximumHeight(16777215 if adv else 230)
         self.left_dock.toggleViewAction().setVisible(adv)
         for w in (self.undistort_status, self.ai_status_label, self.size_label, self.sample_status):
             w.setVisible(adv)
@@ -677,7 +678,8 @@ class MainWindow(QMainWindow):
         self.tol_spin.setSingleStep(0.05)
         self.tol_spin.setValue(0.10)
         self.tol_spin.setSuffix(" mm")
-        self.catalog_label = QLabel("Katalog karşılaştırması için mm ölçek gerekir.")
+        self.catalog_label = QLabel("Katalogda uygun kabloyu bulmak için mm ölçek gerekir: çapı bilinen bir "
+                                    "pimle 'Ölçeği bu referansla al' veya Kalibrasyon sihirbazı.")
         self.catalog_label.setWordWrap(True)
         self.catalog_label.setStyleSheet("font-weight: bold;")
         cat_box = QGroupBox("Kablo Kataloğu ile Doğrulama")
@@ -688,6 +690,20 @@ class MainWindow(QMainWindow):
         cg.addWidget(self._tol_label, 1, 0)
         cg.addWidget(self.tol_spin, 1, 1)
         cg.addWidget(self.catalog_label, 2, 0, 1, 2)
+        # v0.16.1: ölçülen çapa (ve uç kesitte sayılan damar sayısına) uyan kablolar burada listelenir
+        self.match_title = QLabel("Uygun kablolar (katalog):")
+        self.match_list = QListWidget()
+        self.match_list.setMaximumHeight(170)
+        self.match_list.setWordWrap(True)
+        self.match_list.setResizeMode(QListWidget.Adjust)
+        self.match_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.match_list.setToolTip("Çift tık: bu kabloyu beklenen kablo olarak seç. Skor yalnızca dış çap "
+                                   "tutarlılığıdır; olasılık değildir.")
+        self.match_list.itemDoubleClicked.connect(
+            lambda it: self.select_expected(it.data(Qt.UserRole)) if it.data(Qt.UserRole) else None)
+        self._match_ids: tuple = ()
+        cg.addWidget(self.match_title, 5, 0, 1, 2)
+        cg.addWidget(self.match_list, 6, 0, 1, 2)
         self._cat_hint = QLabel("Uyan tiplerin tamamı alttaki Kablo Kataloğu tablosunda yeşil/sarı "
                                 "işaretlenir.")
         cg.addWidget(self._cat_hint, 3, 0, 1, 2)
@@ -702,9 +718,9 @@ class MainWindow(QMainWindow):
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
-        v.addWidget(quality_box)
+        v.addWidget(cat_box)          # v0.16.1: uygun kablolar ölçümün hemen altında
         v.addWidget(scale_box)
-        v.addWidget(cat_box)
+        v.addWidget(quality_box)
         self.conformity_panel = ConformityPanel()
         self.conformity_panel.on_log = self.log_event
         v.addWidget(self.conformity_panel)
@@ -1040,6 +1056,7 @@ class MainWindow(QMainWindow):
     def _show_overlay(self, image, text: str) -> None:
         self.capture_view.show_frame(image)
         self.capture_info.setText(text)
+        self._update_catalog_check()          # v0.16.1: uç kesitteki damar sayısı katalog süzmesine girer
         self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
 
     def on_verifier_changed(self, model, threshold: float) -> None:
@@ -1456,8 +1473,10 @@ class MainWindow(QMainWindow):
             expected_id=self.expected_combo.currentData(),
             extra_tolerance_mm=self.tol_spin.value(),
             max_candidates=10_000,
+            core_count=self._section_core_count(),
         )
         self.last_catalog_check = res
+        self._show_matches(res)
         text = res.summary_tr
         if res.interval_mm:
             text += (f"\nKarşılaştırılan aralık: {format_number(res.interval_mm[0], 2)}–"
@@ -1465,14 +1484,67 @@ class MainWindow(QMainWindow):
         if res.expected is not None and res.expected_in_candidates is not None:
             text += ("\nSeçilen tip aday listesinde: " + ("evet" if res.expected_in_candidates else "hayır"))
         self.catalog_label.setText(text)
-        color = {"CONSISTENT": "#1b7a1b", "BORDERLINE": "#a06000", "INCONSISTENT": "#a01b1b"}.get(
-            res.expected_status.value, "#222")
-        style = f"font-weight: bold; color: {color};"
+        color = {"CONSISTENT": "#2e9e2e", "BORDERLINE": "#c07a00", "INCONSISTENT": "#c03030"}.get(
+            res.expected_status.value)
+        # v0.16.1: nötr durumda renk verilmez (önceki #222 koyu temada görünmüyordu)
+        style = "font-weight: bold;" + (f" color: {color};" if color else "")
         if self.catalog_label.styleSheet() != style:      # stil değişimi pahalıdır
             self.catalog_label.setStyleSheet(style)
         self.catalog_panel.set_check_result(res)
         for n in notifications_for(self.last_result, res):
             self.notifications.publish(n)
+
+    def _section_core_count(self) -> int | None:
+        """Yakalanan karede yapılan uç kesit analizinin damar sayısı (yoksa None)."""
+        sec = (getattr(self, "analysis_panel", None) and self.analysis_panel.results.get("section")) or {}
+        n = sec.get("n_cores")
+        return int(n) if isinstance(n, int) and n > 0 else None
+
+    def _show_matches(self, res: CatalogCheckResult) -> None:
+        """Uygun kablo listesini ve canlı görüntü altındaki özet satırı günceller."""
+        from measurement.catalog_check import CatalogMatchStatus as _MS
+        top = res.candidates[:8]
+        ids = (res.match_status.value, res.core_count, tuple(c.entry.id for c in top))
+        base = diameter_text(self.last_result) if self.last_result is not None else "—"
+        if res.match_status in (_MS.NOT_CALIBRATED, _MS.NOT_MEASURED):
+            short = "Katalog: mm ölçek gerekli" if res.match_status is _MS.NOT_CALIBRATED else "Katalog: —"
+        elif not top:
+            short = "Katalog: uyan kablo yok"
+        else:
+            b = top[0]
+            short = f"Katalog: {b.entry.designation}" + (f" (+{len(res.candidates) - 1} aday)"
+                                                         if len(res.candidates) > 1 else "")
+            if res.estimated:
+                short += " · TAHMİNİ"
+        self.readout_label.setText(f"{base}  |  {short}")
+        if ids == self._match_ids:
+            return
+        self._match_ids = ids
+        self.match_list.clear()
+        if res.match_status is _MS.NOT_CALIBRATED:
+            self.match_list.addItem("mm ölçek yok: önce çapı bilinen bir pimle ölçek alın (yukarıda) "
+                                    "veya kalibrasyon sihirbazını kullanın.")
+            return
+        if res.match_status is _MS.NOT_MEASURED:
+            self.match_list.addItem("Geçerli çap ölçümü yok.")
+            return
+        if not top:
+            self.match_list.addItem("Katalogda bu çapa uyan kablo yok (katalog yalnızca kaynaklı kayıtları içerir).")
+            return
+        for c in top:
+            e = c.entry
+            cores = "" if res.core_count is None else (" ✓damar" if e.core_count == res.core_count else
+                                                       " damar: VERİ YOK")
+            txt = (f"{e.designation} · {format_number(e.outer_diameter_min_mm, 2)}–"
+                   f"{format_number(e.outer_diameter_max_mm, 2)} mm · skor {format_number(c.score, 2)}{cores}")
+            from PyQt5.QtWidgets import QListWidgetItem
+            it = QListWidgetItem(txt)
+            it.setData(Qt.UserRole, e.id)
+            it.setToolTip(f"{e.description or e.construction}\nÜretici: {e.manufacturer or '—'} · "
+                          f"Kaynak: {e.source or e.range_source}")
+            self.match_list.addItem(it)
+        if len(res.candidates) > len(top):
+            self.match_list.addItem(f"… ve {len(res.candidates) - len(top)} kayıt daha (Gelişmiş mod → Kablo Kataloğu)")
 
     def on_frame(self, frame: np.ndarray) -> None:
         self._last_frame = frame
@@ -1556,6 +1628,14 @@ class MainWindow(QMainWindow):
         self._set_state(UiState.DISCONNECTED)
 
     # ----------------------------------------------------------- kapanış
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        super().showEvent(event)
+        if not getattr(self, "_first_shown", False):
+            self._first_shown = True
+            adv = getattr(self, "ui_mode", UI_MODE_ADVANCED) == UI_MODE_ADVANCED
+            QTimer.singleShot(0, lambda: self.resizeDocks([self.bottom_dock], [300 if adv else 190],
+                                                          Qt.Vertical))
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt API)
         self.log_event("Uygulama kapanıyor, kamera bırakılıyor…")
