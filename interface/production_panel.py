@@ -100,7 +100,8 @@ class ProductionPanel(QWidget):
         self._spec_changed()
 
     def _paint(self, v: Verdict | None) -> None:
-        text = "—" if v is None else v.label_tr
+        from core.i18n import tr
+        text = "—" if v is None else tr(v.label_tr, getattr(self, "lang", "tr"))
         color = "#6b6b6b" if v is None else v.color
         self.verdict_label.setText(text)
         self.verdict_label.setStyleSheet(f"background: {color}; color: white; font-size: 40pt; font-weight: bold;"

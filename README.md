@@ -92,6 +92,13 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.17 üst düzey özellikler
+
+Doğrulama sihirbazı (%90 hedefi, Gage R&R), çok ipuçlu katalog eşleştirme, iki yönlü ölçüm, üretim modu
+(GEÇ/KAL), SPC kontrol kartı, kurumsal PDF şablonu, kullanıcı rolleri ve denetim izi, QR/barkod numune etiketi,
+aktif öğrenme ("Düzelt ve Öğret"), İngilizce arayüz/rapor (Görünüm → Dil / Language) ve Windows kurulum
+paketi (`packaging\PAKETLE.bat`). Ayrıntılar: [docs/V017_UST_DUZEY_OZELLIKLER.md](docs/V017_UST_DUZEY_OZELLIKLER.md).
+
 ### Basit ve gelişmiş mod (v0.16)
 
 Program **basit modda** açılır: kamera seçimi, Canlı analiz, Yakala, Ölçümü kaydet, PDF rapor; sağda Ölçüm

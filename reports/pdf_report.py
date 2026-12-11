@@ -24,8 +24,21 @@ from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
-                                TableStyle)
+from reportlab.platypus import Image, KeepTogether, PageBreak
+from reportlab.platypus import Paragraph as _RLParagraph
+from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
+
+from core.i18n import translate_phrases
+
+_LANG = "tr"     # v0.17: build_measurement_report(lang="en") süresince "en"
+
+
+def _L(text: str) -> str:
+    return translate_phrases(text, _LANG) if isinstance(text, str) else text
+
+
+def Paragraph(text, style, *a, **k):  # noqa: N802 (ReportLab adıyla uyumlu)
+    return _RLParagraph(_L(text), style, *a, **k)
 
 from config import SOFTWARE_NAME, SOFTWARE_VERSION
 from measurement.catalog_check import CatalogMatchStatus, ExpectedCheckStatus
@@ -121,7 +134,7 @@ def _status_tr(v: str | None) -> str:
 
 
 def _table(rows: list[list[Any]], st: dict, col_widths=None, header: bool = True) -> Table:
-    data = [[c if isinstance(c, Paragraph) else Paragraph(_esc(c), st["base"]) for c in r] for r in rows]
+    data = [[c if isinstance(c, _RLParagraph) else _RLParagraph(_esc(_L(c)), st["base"]) for c in r] for r in rows]
     t = Table(data, colWidths=col_widths, hAlign="LEFT", repeatRows=1 if header else 0)
     style = [("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#b0b0b0")),
              ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -311,11 +324,22 @@ def _sample_story(db, sample_id: int, st: dict) -> list:
 
 
 def build_measurement_report(db, measurement_ids: Iterable[int], path: str | Path, title: str | None = None,
-                             operator: str = "", branding=None, branding_path: str | Path | None = None) -> Path:
+                             operator: str = "", branding=None, branding_path: str | Path | None = None,
+                             lang: str = "tr") -> Path:
     """Seçili ölçümlerden PDF rapor üretir ve dosya yolunu döndürür.
 
     ``branding`` (v0.17, ``reports.branding.Branding``): ayarlıysa firma başlığı, rapor numarası, QR kod ve
-    imza alanı eklenir; ``branding_path`` verilirse rapor sayacı oraya yazılır."""
+    imza alanı eklenir; ``branding_path`` verilirse rapor sayacı oraya yazılır. ``lang="en"``: sabit başlık ve
+    etiketler İngilizce (analiz özetleri gibi üretilen metinler Türkçe kalır)."""
+    global _LANG
+    _LANG = "en" if lang == "en" else "tr"
+    try:
+        return _build(db, measurement_ids, path, title, operator, branding, branding_path)
+    finally:
+        _LANG = "tr"
+
+
+def _build(db, measurement_ids, path, title, operator, branding, branding_path) -> Path:
     register_fonts()
     st = _styles()
     ids = list(dict.fromkeys(int(i) for i in measurement_ids))
@@ -371,12 +395,12 @@ def build_measurement_report(db, measurement_ids: Iterable[int], path: str | Pat
         canvas.setFillColor(colors.HexColor("#666666"))
         canvas.drawString(1.5 * cm, 1 * cm, (f"{report_no} · " if report_no else "")
                           + f"{SOFTWARE_NAME} {SOFTWARE_VERSION} · {now:%d.%m.%Y %H:%M} · "
-                          "Doğrulanmamış sistem: mm değerleri TAHMİNİ")
-        canvas.drawRightString(A4[0] - 1.5 * cm, 1 * cm, f"Sayfa {doc.page}")
+                          + _L("Doğrulanmamış sistem: mm değerleri TAHMİNİ"))
+        canvas.drawRightString(A4[0] - 1.5 * cm, 1 * cm, _L(f"Sayfa {doc.page}"))
         canvas.restoreState()
 
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.5 * cm, rightMargin=1.5 * cm, topMargin=1.5 * cm,
-                            bottomMargin=1.6 * cm, title=title or "Kablo Ölçüm Raporu",
+                            bottomMargin=1.6 * cm, title=_L(title or "Kablo Ölçüm Raporu"),
                             author=SOFTWARE_NAME, creator=f"{SOFTWARE_NAME} {SOFTWARE_VERSION}")
     doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
     return path

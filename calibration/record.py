@@ -36,6 +36,17 @@ class CalibrationRecord:
     created: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec="seconds"))
     notes: str = ""
 
+    def age_days(self, now: datetime | None = None) -> float | None:
+        """Kaydın yaşı (gün). Tarih okunamazsa None."""
+        try:
+            t = datetime.fromisoformat(self.created)
+        except (TypeError, ValueError):
+            return None
+        now = now or datetime.now().astimezone()
+        if t.tzinfo is None:
+            t = t.astimezone()
+        return (now - t).total_seconds() / 86400.0
+
     def __post_init__(self) -> None:
         if self.view not in VIEWS:
             raise ValueError(f"Görünüş {VIEWS} içinden olmalı")

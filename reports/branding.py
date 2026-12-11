@@ -17,7 +17,9 @@ from pathlib import Path
 from reportlab.graphics.barcode import qr
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib.units import cm
-from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Spacer, Table, TableStyle
+
+from reports.pdf_report import Paragraph   # v0.17: dil katmanından geçer
 
 from config import SOFTWARE_NAME, SOFTWARE_VERSION
 

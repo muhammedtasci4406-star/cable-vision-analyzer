@@ -111,6 +111,9 @@ def _scroll(w: QWidget) -> QScrollArea:
     return s
 
 
+CALIBRATION_MAX_AGE_DAYS = 180   # v0.17: eski kalibrasyon uyarısı
+
+
 class MainWindow(QMainWindow):
     def __init__(self, controller: CameraController, config: AppConfig) -> None:
         super().__init__()
@@ -285,6 +288,7 @@ class MainWindow(QMainWindow):
         self.history_panel.open_image.connect(self._show_saved_image)
         self.history_panel.branding_provider = self.report_header        # v0.17 kurumsal şablon
         self.history_panel.operator_provider = self.current_operator
+        self.history_panel.lang_provider = lambda: getattr(self, "lang", "tr")
         self.bottom_tabs = QTabWidget()
         self.bottom_tabs.addTab(self.catalog_panel, "Kablo Kataloğu")
         self.bottom_tabs.addTab(self.notification_panel, "Bildirimler")
@@ -313,8 +317,9 @@ class MainWindow(QMainWindow):
         self.fps_label = QLabel("FPS: —")
         self.size_label = QLabel("Kare: —")
         self.quality_status = QLabel("Kalite: —")
+        self.user_status = QLabel("Kullanıcı: —")
         self.statusBar().addWidget(self.state_label, 1)
-        for w in (self.sample_status, self.scale_status, self.undistort_status, self.ai_status_label, self.quality_status, self.size_label,
+        for w in (self.user_status, self.sample_status, self.scale_status, self.undistort_status, self.ai_status_label, self.quality_status, self.size_label,
                   self.fps_label):
             self.statusBar().addPermanentWidget(w)
 
@@ -325,6 +330,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.verifier_changed.connect(self.on_verifier_changed)
         self.analysis_panel.overlay_ready.connect(self._show_overlay)
         self.analysis_panel.log.connect(self.log_event)
+        self.analysis_panel.correction_requested.connect(self.on_correction)
         self.analysis_panel.capture_requested.connect(self._capture_for_analysis)
         self.ai_panel.log.connect(self.log_event)
         self.ai_panel.detector_changed.connect(self.controller.reload_detector)
@@ -432,6 +438,9 @@ class MainWindow(QMainWindow):
         m_file.addAction("Ölçümleri CSV dışa aktar…", self.history_panel.on_export_csv)
         m_file.addAction("Doğrulama klasörüne aktar…", self.history_panel.on_export_validation)
         m_file.addSeparator()
+        m_file.addAction("Kullanıcı değiştir…", self.open_user_dialog)
+        m_file.addAction("Denetim izi…", self.open_audit)
+        m_file.addSeparator()
         m_file.addAction("Çıkış", self.close)
         m_cam = mb.addMenu("&Kamera")
         for a in (self.act_scan, self.act_open, self.act_close, self.act_capture):
@@ -442,6 +451,7 @@ class MainWindow(QMainWindow):
         m_meas.addSeparator()
         m_meas.addAction("Kalibrasyon…", self.open_calibration)
         m_meas.addAction("Doğrulama sihirbazı (%90 hedefi, Gage R&R)…", self.open_validation)
+        m_meas.addAction("SPC kontrol kartı (X̄–R, Cp/Cpk)…", self.open_spc)
         self.menu_meas = m_meas
         m_ai = mb.addMenu("&Yapay Zekâ")
         m_ai.addAction(self.act_label)
@@ -452,6 +462,7 @@ class MainWindow(QMainWindow):
         m_ai.addAction("Yerleşik dedektöre dön", self.ai_panel.on_detector_revert)
         m_ai.addSeparator()
         m_ai.addAction("Model atölyesi (veri seti, eğitim, model kaydı, anomali)…", self.open_workshop)
+        m_ai.addAction("Aktif öğrenme durumu…", self.show_learning_status)
         self.menu_ai = m_ai
         m_sim = mb.addMenu("&Simülasyon")
         self.menu_sim = m_sim
@@ -472,10 +483,30 @@ class MainWindow(QMainWindow):
         for d in (self.left_dock, self.right_dock, self.bottom_dock):
             m_view.addAction(d.toggleViewAction())
         m_view.addAction(self.act_layout)
+        m_lang = m_view.addMenu("Dil / Language")
+        lgrp = QActionGroup(self)
+        self.lang_actions = {}
+        from core.i18n import LANGS
+        for code, name in LANGS.items():
+            a = QAction(name, self, checkable=True)
+            a.triggered.connect(lambda _=False, c=code: self.set_language(c))
+            lgrp.addAction(a)
+            m_lang.addAction(a)
+            self.lang_actions[code] = a
         m_help = mb.addMenu("&Yardım")
         m_help.addAction("Hızlı başlangıç", self._quick_help)
         m_help.addAction("Hakkında", self._about)
+        self.operator_name = ""
+        self.user_role = ""
         self.set_ui_mode(load_ui_value(self.ui_settings_path, "ui_mode", UI_MODE_SIMPLE), save=False)
+        self.lang = "tr"
+        lang = load_ui_value(self.ui_settings_path, "lang", "tr")
+        self.lang_actions.get(lang, self.lang_actions["tr"]).setChecked(True)
+        if lang == "en":
+            self.set_language("en", save=False)
+        last = load_ui_value(self.ui_settings_path, "last_user", "")
+        if last and self.workspace.user(last):
+            self.set_user(last, self.workspace.user(last)["role"], save=False)
 
     # ------------------------------------------------------------ v0.16: basit / gelişmiş mod
 
@@ -486,6 +517,8 @@ class MainWindow(QMainWindow):
         simülasyon, kamera özellikleri, görüntü kalitesi, uygunluk paneli) geri gelir.
         """
         mode = UI_MODE_ADVANCED if mode == UI_MODE_ADVANCED else UI_MODE_SIMPLE
+        if getattr(self, "user_role", "") == "operator":
+            mode = UI_MODE_SIMPLE                     # v0.17: operatör yalnızca basit modu kullanır
         adv = mode == UI_MODE_ADVANCED
         self.ui_mode = mode
         if self.act_advanced.isChecked() != adv:
@@ -525,6 +558,7 @@ class MainWindow(QMainWindow):
         if save:
             save_ui_value(self.ui_settings_path, "ui_mode", mode)
             self.log_event("Arayüz: " + ("gelişmiş mod" if adv else "basit mod"))
+            self.workspace.log("ARAYUZ_MODU", "gelişmiş" if adv else "basit")
 
     def _quick_help(self) -> None:
         QMessageBox.information(self, "Hızlı başlangıç", (
@@ -626,6 +660,12 @@ class MainWindow(QMainWindow):
         g.addWidget(self.two_dir_button, 12, 0)
         g.addWidget(self.two_dir_reset, 12, 1)
         g.addWidget(self.two_dir_label, 13, 0, 1, 2)
+        # v0.17: numune etiketini (QR / barkod) okuyup numuneyi aç
+        self.read_label_button = QPushButton("Numune etiketini oku (QR / barkod)")
+        self.read_label_button.setToolTip("Makara/numune etiketini kameraya gösterin: okunan kodla numune açılır "
+                                          "(yoksa oluşturulur), sonraki kayıtlar bu numuneye gider.")
+        self.read_label_button.clicked.connect(self.on_read_label)
+        g.addWidget(self.read_label_button, 14, 0, 1, 2)
         self.two_dir_button.clicked.connect(self.on_two_direction)
         self.two_dir_reset.clicked.connect(self.reset_two_direction)
         # v0.8: kabloyu bulmayı sağlamlaştırma
@@ -853,6 +893,32 @@ class MainWindow(QMainWindow):
         else:
             self.two_dir_label.setText(self.two_dir.summary_tr() + ". Kabloyu 90° döndürüp yeniden basın.")
 
+    def on_read_label(self) -> str | None:
+        """Son kareden QR / barkod okur ve numuneyi etkinleştirir. Dönen: numune kodu (okunamadıysa None)."""
+        from core.code_reader import read_codes, sample_code_from
+        frame = self._last_frame if self._last_frame is not None else self.captured_frame
+        if frame is None:
+            self.on_error("NO_FRAME", "Etiket okumak için kamerayı açın.")
+            return None
+        codes = read_codes(frame)
+        if not codes:
+            self.on_error("NO_CODE", "Görüntüde QR kod veya barkod bulunamadı. Etiketi kameraya yaklaştırın, "
+                                     "düz ve iyi aydınlatılmış tutun.")
+            return None
+        code = sample_code_from(codes[0].text)
+        for smp in self.workspace.samples():
+            if smp.get("code") == code:
+                self.project_panel.set_active(int(smp["id"]), None)
+                break
+        else:
+            self.project_panel.add_sample(code, catalog_id=self.expected_combo.currentData() or None,
+                                          notes=f"Etiketten okundu ({codes[0].kind}): {codes[0].text[:200]}")
+        self.log_event(f"Etiket okundu ({codes[0].kind}): {code} — etkin numune")
+        self._hide_banner()
+        self.statusBar().showMessage(f"Numune: {code}", 5000)
+        self._update_sample_status()
+        return code
+
     def _ensure_quick_sample(self) -> None:
         """Basit mod: numune seçilmemişse günün "Hızlı ölçüm" numunesi açılır (yoksa oluşturulur)."""
         import datetime as _dt
@@ -1023,6 +1089,100 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------- kalibrasyon (v0.14)
 
+    # ------------------------------------------------- v0.17 kullanıcı, denetim izi, SPC
+
+    def set_user(self, name: str, role: str, save: bool = True) -> None:
+        self.operator_name = name
+        self.user_role = role
+        self.workspace.current_user = name
+        from workspace.project_db import ROLES
+        self.user_status.setText(f"Kullanıcı: {name} ({ROLES.get(role, role)})" if name else "Kullanıcı: —")
+        op = role == "operator"
+        self.act_advanced.setEnabled(not op)
+        self.mode_button.setEnabled(not op)
+        if op and self.ui_mode != UI_MODE_SIMPLE:
+            self.set_ui_mode(UI_MODE_SIMPLE)
+        if save:
+            save_ui_value(self.ui_settings_path, "last_user", name)
+        self.workspace.log("OTURUM", f"{name} ({ROLES.get(role, role)})")
+        self.log_event(f"Kullanıcı: {name}")
+
+    def open_user_dialog(self, exec_: bool = True):
+        from interface.user_dialog import UserDialog
+        dlg = UserDialog(self.workspace, self, current=self.operator_name)
+        self.user_dialog = dlg
+        if exec_ and dlg.exec_() and dlg.selected:
+            self.set_user(*dlg.selected)
+        return dlg
+
+    def open_audit(self):
+        from interface.user_dialog import AuditDialog
+        dlg = AuditDialog(self.workspace, self)
+        self.audit_dialog = dlg
+        dlg.show()
+        return dlg
+
+    def open_spc(self):
+        from interface.spc_dialog import SpcDialog
+        dlg = SpcDialog(self.workspace, self.catalog, self)
+        self.spc_dialog = dlg
+        dlg.show()
+        return dlg
+
+    def set_language(self, lang: str, save: bool = True) -> int:
+        """v0.17: arayüz dili (tr/en). Sabit metinler hemen değişir; PDF rapor da bu dilde üretilir."""
+        from core.i18n import apply_language
+        lang = "en" if lang == "en" else "tr"
+        if lang == getattr(self, "lang", "tr") and save:
+            return 0
+        n = apply_language(self, lang)
+        self.lang = lang
+        self.production_panel.lang = lang
+        if lang in self.lang_actions:
+            self.lang_actions[lang].setChecked(True)
+        if save:
+            save_ui_value(self.ui_settings_path, "lang", lang)
+            self.log_event(f"Dil: {lang} ({n} metin)")
+        return n
+
+    def _learning_roots(self) -> tuple[Path, Path]:
+        """(veri seti kökü, model kayıt kökü) — model atölyesiyle aynı klasörler."""
+        res = Path(self.config.paths.results_dir)
+        models = Path(self.config.paths.models_dir) if self.config.paths.models_dir else res.parent / "models"
+        return res.parent / "dataset", models / "kayit"
+
+    def on_correction(self, task: str, predicted: str, corrected: str, score, frame) -> None:
+        """v0.17 aktif öğrenme: operatör düzeltmesini etiketli kare olarak veri setine yazar."""
+        from dataset_tools import active_learning as al
+        root, reg = self._learning_roots()
+        sid = self.project_panel.active_sample
+        code = str((self.workspace.sample(sid) or {}).get("code", "")) if sid else ""
+        ses = self.project_panel.active_session
+        try:
+            c = al.record_correction(root, frame, task, predicted or None, corrected, score=score,
+                                     sample_id=code, session=str(ses or ""), user=self.current_operator(),
+                                     camera=self.camera_combo.currentText())
+        except (OSError, ValueError) as e:
+            self.on_error("CORRECTION_FAILED", f"Düzeltme kaydedilemedi: {e}")
+            return
+        self.workspace.log("DUZELTME", f"{task}: {predicted or '—'} → {corrected} ({c.image_id})")
+        st = al.status(root, reg)
+        self.analysis_panel.learning_label.setText(f"Kaydedildi: {c.path.name}. {st.text_tr()}")
+        self.log_event(f"Aktif öğrenme: {task} {predicted or '—'} → {corrected} ({c.image_id})")
+        self.last_learning_status = st
+
+    def show_learning_status(self, show: bool = True):
+        from dataset_tools import active_learning as al
+        root, reg = self._learning_roots()
+        st = al.status(root, reg)
+        per = ", ".join(f"{k}: {v}" for k, v in sorted((st.per_label or {}).items())) or "—"
+        text = (st.text_tr() + f"\nEtiket dağılımı: {per}\nSon eğitim: {st.last_training or 'yok'}\n\n"
+                "Düzeltmeler dataset/raw altında etiketli kayıtlıdır. Yeniden eğitim: Yapay Zekâ → Model atölyesi "
+                "(eğitilen model kayıtta ADAY durumundadır; gerçek numunelerle doğrulanana kadar sonuçlar doğrulanmamış sayılır).")
+        if show:
+            QMessageBox.information(self, "Aktif öğrenme", text)
+        return st
+
     def open_validation(self):
         from interface.validation_dialog import ValidationDialog
         dlg = ValidationDialog(self.workspace, self, operator_provider=self.current_operator,
@@ -1095,7 +1255,14 @@ class MainWindow(QMainWindow):
             f"{format_number(g.px_range[1], 1)} px. Mercek düzeltmesi: {'var' if rec.intrinsics else 'yok'}.")
         self.scale_status.setText(f"Ölçek: {rec.calibration_id} (pim regresyonu)")
         self.log_event(f"Kalibrasyon etkinleştirildi: {rec.calibration_id}")
+        self.workspace.log("KALIBRASYON_ETKIN", rec.calibration_id)
         self._hide_banner()
+        age = rec.age_days()
+        if age is not None and age > CALIBRATION_MAX_AGE_DAYS:
+            msg = (f"{rec.calibration_id} {int(age)} gün önce yapılmış (sınır {CALIBRATION_MAX_AGE_DAYS} gün). "
+                   "Pim setiyle yeniden doğrulayın.")
+            self.log_event("Uyarı: " + msg)
+            self._show_banner(msg, "warning")
         if self.calibration_dialog is not None:
             self.calibration_dialog.set_active(rec.calibration_id)
         return True

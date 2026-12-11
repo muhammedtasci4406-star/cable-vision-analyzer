@@ -37,7 +37,18 @@ CREATE TABLE IF NOT EXISTS reference (
     id INTEGER PRIMARY KEY, sample_id INTEGER NOT NULL REFERENCES sample(id), quantity TEXT NOT NULL,
     value REAL NOT NULL, instrument TEXT, resolution REAL, repeat INTEGER, operator TEXT, core_index INTEGER,
     time TEXT);
+CREATE TABLE IF NOT EXISTS app_user (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, role TEXT NOT NULL DEFAULT 'operator', created TEXT,
+    active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY, time TEXT NOT NULL, user TEXT, action TEXT NOT NULL, detail TEXT);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
+    BEGIN SELECT RAISE(ABORT, 'Denetim izi değiştirilemez'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
+    BEGIN SELECT RAISE(ABORT, 'Denetim izi silinemez'); END;
 """
+
+ROLES = {"operator": "Operatör", "engineer": "Mühendis", "admin": "Yönetici"}
 
 QUANTITY_LABELS = {"dis_cap": "Dış çap (mm)", "damar_cap": "Damar çapı (mm)", "damar_sayisi": "Damar sayısı"}
 
@@ -56,6 +67,46 @@ class ProjectDB:
         self.conn.execute("PRAGMA foreign_keys = ON")
         with self.conn:
             self.conn.executescript(SCHEMA)
+        self.current_user: str = ""          # v0.17: denetim izine yazılan kullanıcı
+
+    # ---- v0.17 kullanıcı ve denetim izi -------------------------------------
+    def add_user(self, name: str, role: str = "operator") -> int:
+        name = name.strip()
+        if not name:
+            raise ValueError("Kullanıcı adı boş olamaz")
+        if role not in ROLES:
+            raise ValueError(f"Bilinmeyen rol: {role}")
+        with self.conn:
+            cur = self.conn.execute("INSERT INTO app_user (name, role, created) VALUES (?, ?, ?)",
+                                    (name, role, _now()))
+        self.log("KULLANICI_EKLENDI", f"{name} ({ROLES[role]})")
+        return cur.lastrowid
+
+    def users(self) -> list[dict]:
+        return self._rows("SELECT * FROM app_user WHERE active=1 ORDER BY name")
+
+    def user(self, name: str) -> dict | None:
+        r = self._rows("SELECT * FROM app_user WHERE name=?", (name,))
+        return r[0] if r else None
+
+    def log(self, action: str, detail: str = "", user: str | None = None) -> int:
+        with self.conn:
+            cur = self.conn.execute("INSERT INTO audit (time, user, action, detail) VALUES (?, ?, ?, ?)",
+                                    (_now(), self.current_user if user is None else user, action, detail[:2000]))
+        return cur.lastrowid
+
+    def audit_log(self, limit: int | None = None) -> list[dict]:
+        q = "SELECT * FROM audit ORDER BY id DESC" + (f" LIMIT {int(limit)}" if limit else "")
+        return self._rows(q)
+
+    def export_audit_csv(self, path: str | Path) -> Path:
+        path = Path(path)
+        with path.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f, delimiter=";")
+            w.writerow(["No", "Zaman", "Kullanıcı", "İşlem", "Ayrıntı"])
+            for r in reversed(self.audit_log()):
+                w.writerow([r["id"], r["time"], r["user"], r["action"], r["detail"]])
+        return path
 
     def close(self) -> None:
         self.conn.close()
@@ -85,6 +136,7 @@ class ProjectDB:
                 "INSERT INTO sample (project_id, code, catalog_id, family, manufacturer, in_catalog, notes, created) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (project_id, code.strip(), catalog_id, family, manufacturer, int(in_catalog), notes, _now()))
+        self.log("NUMUNE_OLUSTURULDU", f"#{cur.lastrowid} {code.strip()} (katalog: {catalog_id or '—'})")
         return cur.lastrowid
 
     def update_sample(self, sample_id: int, **fields) -> None:
@@ -95,6 +147,7 @@ class ProjectDB:
         with self.conn:
             self.conn.execute(f"UPDATE sample SET {', '.join(f'{k}=?' for k in sets)} WHERE id=?",
                               (*sets.values(), sample_id))
+        self.log("NUMUNE_DUZENLENDI", f"#{sample_id} " + ", ".join(f"{k}={v}" for k, v in sets.items()))
 
     def create_session(self, sample_id: int, name: str = "", view: str = "", camera: str = "",
                        notes: str = "") -> int:
@@ -118,6 +171,7 @@ class ProjectDB:
                 "INSERT INTO reference (sample_id, quantity, value, instrument, resolution, repeat, operator, "
                 "core_index, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (sample_id, quantity, float(value), instrument, resolution, rep, operator, core_index, _now()))
+        self.log("REFERANS_EKLENDI", f"numune #{sample_id} {quantity} = {float(value):g} ({instrument or '—'})")
         return cur.lastrowid
 
     def add_measurement(self, session_id: int, result_dict: dict[str, Any], catalog_check: dict | None = None,
@@ -142,9 +196,17 @@ class ProjectDB:
                  (catalog_check or {}).get("expected_id"), (catalog_check or {}).get("expected_status"),
                  objs[0].get("ai_score") if objs else None, image_path,
                  json.dumps({"result": r, "catalog_check": catalog_check}, ensure_ascii=False, default=str)))
+        self.log("OLCUM_KAYDEDILDI", f"#{cur.lastrowid} oturum #{session_id} Ø {mm.get('value')} mm / "
+                                     f"{px.get('value')} px, en iyi katalog {best0.get('id') or '—'}")
         return cur.lastrowid
 
     def delete_measurement(self, measurement_id: int) -> None:
+        old = self._rows("SELECT id, session_id, time, diameter_mm, diameter_px FROM measurement WHERE id=?",
+                         (measurement_id,))
+        if old:
+            o = old[0]
+            self.log("OLCUM_SILINDI", f"#{o['id']} ({o['time']}, oturum #{o['session_id']}, Ø {o['diameter_mm']} mm / "
+                                      f"{o['diameter_px']} px)")
         with self.conn:
             self.conn.execute("DELETE FROM measurement WHERE id=?", (measurement_id,))
 

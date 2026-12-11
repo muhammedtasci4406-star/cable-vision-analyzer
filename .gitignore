@@ -12,3 +12,5 @@ dataset/*
 models/*
 !models/.gitkeep
 *.png.tmp
+build/
+dist/

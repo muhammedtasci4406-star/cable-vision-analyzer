@@ -29,14 +29,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from config import PROJECT_ROOT
+from config import DATA_ROOT, PROJECT_ROOT
 from image_processing.round_detector import Candidate
 
 log = logging.getLogger(__name__)
 
 SEG_NAME = "yolo_cable_seg"
 CLS_NAME = "yolo_winding_cls"
-USER_DIR = PROJECT_ROOT / "models"
+USER_DIR = DATA_ROOT / "models"
 BUILTIN_DIR = PROJECT_ROOT / "ai" / "builtin"
 DEFAULT_SEG_CLASSES = ["kablo_yan", "kablo_uc", "damar"]
 DEFAULT_CLS_CLASSES = ["PLAIN", "SPIRAL", "PARALLEL_AXIAL", "PARALLEL_RING", "CROSS_WOUND", "BRAIDED"]

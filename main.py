@@ -20,6 +20,13 @@ from dataclasses import replace
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+# v0.17: kurulu (PyInstaller, konsolsuz) sürümde stdout/stderr None olur; print/argparse çökmesin
+if sys.stdout is None or sys.stderr is None:
+    import os as _os
+    _null = open(_os.devnull, "w", encoding="utf-8")   # noqa: SIM115
+    sys.stdout = sys.stdout or _null
+    sys.stderr = sys.stderr or _null
+
 from config import DEFAULT_CONFIG, SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
 from core.startup_check import (check_environment, enable_fault_logging, install_exception_hooks,
                                 prepare_onnxruntime, previous_crash, probe_onnxruntime, show_error_dialog)
@@ -51,6 +58,12 @@ def _say(msg: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if (argv if argv is not None else sys.argv[1:])[:1] == ["--ort-probe"]:
+        # v0.17: kurulu sürümde onnxruntime denemesi bu exe'nin kendisiyle yapılır (python -c yok)
+        import onnxruntime as o
+        o.get_available_providers()
+        print(o.__version__)
+        return 0
     parser = argparse.ArgumentParser(description=f"{SOFTWARE_NAME} {SOFTWARE_VERSION}")
     parser.add_argument("--fake-camera", action="store_true", help="Sahte kamera ile çalıştır")
     parser.add_argument("--sim-camera", action="store_true",

@@ -12,9 +12,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SOFTWARE_NAME = "Cable Vision Analyzer"
-SOFTWARE_VERSION = "0.17.0-dev"
+SOFTWARE_VERSION = "0.17.0"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+
+
+def _data_root() -> Path:
+    """Yazılabilir veri kökü (results, logs, dataset, models).
+
+    Kaynaktan çalışırken proje klasörüdür (önceki sürümlerle aynı). Kurulu (PyInstaller) sürümde Program Files
+    yazılamaz; bu yüzden %LOCALAPPDATA%\\CableVisionAnalyzer kullanılır. ``CVA_DATA_DIR`` ortam değişkeni ikisini de ezer.
+    """
+    import os
+    env = os.environ.get("CVA_DATA_DIR")
+    if env:
+        return Path(env)
+    if getattr(sys, "frozen", False):
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "CableVisionAnalyzer"
+    return PROJECT_ROOT
+
+
+DATA_ROOT = _data_root()
 
 
 def default_backends() -> tuple[str, ...]:
@@ -69,9 +88,9 @@ class MeasurementRangeConfig:
 
 @dataclass(frozen=True)
 class PathsConfig:
-    results_dir: Path = PROJECT_ROOT / "results"
-    captures_dir: Path = PROJECT_ROOT / "results" / "captures"
-    logs_dir: Path = PROJECT_ROOT / "logs"
+    results_dir: Path = DATA_ROOT / "results"
+    captures_dir: Path = DATA_ROOT / "results" / "captures"
+    logs_dir: Path = DATA_ROOT / "logs"
     catalog_db: Path | None = None          # None → results_dir / "kablo_katalogu.sqlite"
     notifications_db: Path | None = None    # None → results_dir / "bildirim_gecmisi.sqlite"
     workspace_db: Path | None = None        # None → results_dir / "calisma_alani.sqlite"

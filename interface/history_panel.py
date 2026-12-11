@@ -156,8 +156,12 @@ class HistoryPanel(QWidget):
 
         b, bpath = self.branding_provider() if getattr(self, "branding_provider", None) else (None, None)
         op = self.operator_provider() if getattr(self, "operator_provider", None) else ""
-        return build_measurement_report(self.db, ids if ids is not None else self.report_ids(), path,
-                                        operator=op, branding=b, branding_path=bpath)
+        ids = ids if ids is not None else self.report_ids()
+        lang = self.lang_provider() if getattr(self, "lang_provider", None) else "tr"
+        out = build_measurement_report(self.db, ids, path, operator=op, branding=b, branding_path=bpath, lang=lang)
+        if hasattr(self.db, "log"):
+            self.db.log("RAPOR_OLUSTURULDU", f"{Path(out).name}: ölçüm {', '.join(map(str, ids))}")
+        return out
 
     def on_export_pdf(self) -> None:
         ids = self.report_ids()

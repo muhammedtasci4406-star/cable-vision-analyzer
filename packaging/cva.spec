@@ -1,0 +1,44 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller tarifi (v0.17): tek klasör (onedir) Windows uygulaması.
+
+Kullanım (proje kökünde, .venv etkin):  pyinstaller packaging/cva.spec --noconfirm
+Çıktı: dist/CableVisionAnalyzer/CableVisionAnalyzer.exe  → Inno Setup (packaging/CableVisionAnalyzer.iss)
+
+Yazılabilir veriler (results, logs, dataset, models) kurulu sürümde %LOCALAPPDATA%\\CableVisionAnalyzer altına
+yazılır (config.DATA_ROOT). Paket yalnızca okunur dosyaları taşır.
+"""
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+ROOT = Path(SPECPATH).resolve().parent          # noqa: F821 (PyInstaller sağlar)
+
+datas = [(str(f), "ai/builtin") for f in sorted((ROOT / "ai" / "builtin").iterdir())
+         if f.suffix in (".onnx", ".json", ".npz")]          # .pt (eğitim ağırlıkları) pakete girmez
+datas += [
+    (str(ROOT / "reports" / "fonts"), "reports/fonts"),
+    (str(ROOT / "catalog" / "data"), "catalog/data"),
+    (str(ROOT / "database" / "migrations"), "database/migrations"),
+    (str(ROOT / "validation" / "sablonlar"), "validation/sablonlar"),
+    (str(ROOT / "requirements.txt"), "."),
+    (str(ROOT / "requirements-lock.txt"), "."),
+    (str(ROOT / "README.md"), "."),
+]
+for opt in ("rapidocr_onnxruntime",):              # OCR modelleri (kuruluysa)
+    try:
+        datas += collect_data_files(opt)
+    except Exception:
+        pass
+
+hiddenimports = (collect_submodules("interface") + collect_submodules("measurement") + collect_submodules("reports")
+                 + ["openpyxl", "onnxruntime", "PyQt5.sip"])
+
+# Eğitim yığını pakete girmez (boyut ve lisans): torch/ultralytics yalnızca geliştirici kurulumunda.
+excludes = ["torch", "torchvision", "ultralytics", "matplotlib", "tkinter", "IPython", "pytest"]
+
+a = Analysis([str(ROOT / "main.py")], pathex=[str(ROOT)], datas=datas, hiddenimports=hiddenimports,
+             excludes=excludes, noarchive=False)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="CableVisionAnalyzer", console=False,
+          icon=None, version=None, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="CableVisionAnalyzer", upx=False)

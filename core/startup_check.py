@@ -260,7 +260,8 @@ def probe_onnxruntime(run: Callable[..., subprocess.CompletedProcess] = subproce
     """onnxruntime'ı ayrı süreçte içe aktar. (başarılı mı, açıklama)."""
     code = "import onnxruntime as o; o.get_available_providers(); print(o.__version__)"
     try:
-        r = run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout)
+        cmd = [sys.executable, "--ort-probe"] if getattr(sys, "frozen", False) else [sys.executable, "-c", code]
+        r = run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, f"onnxruntime denemesi {timeout:.0f} sn içinde bitmedi"
     except OSError as exc:

@@ -24,13 +24,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from config import PROJECT_ROOT
+from config import DATA_ROOT, PROJECT_ROOT
 from core.status import MeasurementStatus
 from image_processing.round_detector import Candidate
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL_PATH = PROJECT_ROOT / "models" / "round_detector.onnx"          # kullanıcının eğittiği
+DEFAULT_MODEL_PATH = DATA_ROOT / "models" / "round_detector.onnx"          # kullanıcının eğittiği
 BUILTIN_MODEL_PATH = PROJECT_ROOT / "ai" / "builtin" / "round_detector_synthetic.onnx"   # pakette, yalnızca sentetik
 
 

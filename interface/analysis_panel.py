@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 import numpy as np
 from PyQt5.QtCore import QObject, QThread, pyqtSignal
-from PyQt5.QtWidgets import QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QComboBox, QGridLayout, QGroupBox, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 log_ = logging.getLogger(__name__)
 
@@ -89,6 +89,8 @@ class AnalysisPanel(QWidget):
     log = pyqtSignal(str)
     capture_requested = pyqtSignal(str)          # analiz türü: kare yoksa önce yakala
     analysis_finished = pyqtSignal(str, bool)    # tür, başarılı mı
+    # v0.17 aktif öğrenme: görev, tahmin, düzeltme, skor (yoksa None), kare
+    correction_requested = pyqtSignal(str, str, str, object, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -146,10 +148,37 @@ class AnalysisPanel(QWidget):
             "kabartma veya aşınmış baskıda okuma başarısız olabilir. Okunan değerler baskıdaki metindir, ölçüm "
             "değildir. OCR motoru isteğe bağlıdır (requirements-ocr.txt)."))
 
+        # --- v0.17 düzelt ve öğret (aktif öğrenme)
+        from winding.analysis import CLASS_TR
+        self.last_frames: dict[str, np.ndarray] = {}
+        self.fix_class_combo = QComboBox()
+        for wc, tr in CLASS_TR.items():
+            if wc.value != "UNKNOWN":
+                self.fix_class_combo.addItem(tr, wc.value)
+        self.fix_class_button = QPushButton("Doğru sargı tipini kaydet")
+        self.fix_cores_spin = QSpinBox()
+        self.fix_cores_spin.setRange(1, 61)
+        self.fix_cores_spin.setValue(3)
+        self.fix_cores_button = QPushButton("Doğru damar sayısını kaydet")
+        self.fix_class_button.setEnabled(False)
+        self.fix_cores_button.setEnabled(False)
+        self.learning_label = _muted("Sonuç yanlışsa doğrusunu seçip kaydedin: kare veri setine etiketli eklenir, "
+                                     "yeterli düzeltme birikince model atölyesinden yeniden eğitim önerilir.")
+        fb = QGroupBox("Düzelt ve Öğret (aktif öğrenme)")
+        fg = QGridLayout(fb)
+        fg.addWidget(self.fix_class_combo, 0, 0)
+        fg.addWidget(self.fix_class_button, 0, 1)
+        fg.addWidget(self.fix_cores_spin, 1, 0)
+        fg.addWidget(self.fix_cores_button, 1, 1)
+        fg.addWidget(self.learning_label, 2, 0, 1, 2)
+        self.fix_class_button.clicked.connect(self.on_fix_class)
+        self.fix_cores_button.clicked.connect(self.on_fix_cores)
+
         v = QVBoxLayout(self)
         v.addWidget(sb)
         v.addWidget(pb)
         v.addWidget(wb)
+        v.addWidget(fb)
         v.addStretch(1)
         self.winding_button.clicked.connect(lambda: self.run("winding"))
         self.section_button.clicked.connect(lambda: self.run("section"))
@@ -178,6 +207,9 @@ class AnalysisPanel(QWidget):
         self.last_winding = None
         self.last_section = None
         self.last_print = None
+        self.last_frames = {}
+        self.fix_class_button.setEnabled(False)
+        self.fix_cores_button.setEnabled(False)
         self.winding_label.setText("—")
         self.section_label.setText("—")
         self.print_label.setText("—")
@@ -240,9 +272,27 @@ class AnalysisPanel(QWidget):
             self.log.emit(f"{KIND_LABEL_TR.get(kind, kind)} başarısız: {error}")
             self.analysis_finished.emit(kind, False)
             return
+        self.last_frames[kind] = frame
         {"winding": self._apply_winding, "section": self._apply_section, "print": self._apply_print}[kind](
             frame, res, extra)
         self.analysis_finished.emit(kind, True)
+
+    def on_fix_class(self) -> bool:
+        frame = self.last_frames.get("winding")
+        if frame is None or self.last_winding is None:
+            return False
+        c = self.last_winding.classification
+        self.correction_requested.emit("winding_cls", c.label.value if c.label is not None else "",
+                                       self.fix_class_combo.currentData(), c.score, frame)
+        return True
+
+    def on_fix_cores(self) -> bool:
+        frame = self.last_frames.get("section")
+        if frame is None or self.last_section is None:
+            return False
+        self.correction_requested.emit("core_count", str(self.last_section.n_cores or ""),
+                                       str(self.fix_cores_spin.value()), None, frame)
+        return True
 
     def wait_idle(self, timeout_ms: int = 30000) -> bool:
         """Testler ve kapanış için: süren analiz bitene kadar bekler (olay döngüsünü işletir)."""
@@ -279,6 +329,7 @@ class AnalysisPanel(QWidget):
 
         assist, geo = extra["assist"], extra["geo"]
         self.last_winding = res
+        self.last_frames["winding"] = frame
         extra = []
         if geo is not None:
             extra.append(f"Kablo konumu: YOLO11 segmentasyon maskesi (tespit skoru {assist['detection_score']:.2f})")
@@ -295,6 +346,17 @@ class AnalysisPanel(QWidget):
         lines = [summary]
         lines += [f"Uyarı: {w}" for w in res.warnings]
         lines.append(f"Süre: {res.processing_ms:.0f} ms")
+        from dataset_tools.active_learning import needs_confirmation
+        c = res.classification
+        lab = c.label.value if c.label is not None else None
+        self.fix_class_button.setEnabled(True)
+        if lab:
+            i = self.fix_class_combo.findData(lab)
+            if i >= 0:
+                self.fix_class_combo.setCurrentIndex(i)
+        if needs_confirmation(lab, c.score):
+            lines.append("EMİN DEĞİLİM: lütfen aşağıdaki 'Düzelt ve Öğret' bölümünden doğru sargı tipini seçip "
+                         "kaydedin (model bu örnekten öğrenir).")
         self.winding_label.setText("\n".join(lines))
         self.overlays["winding"] = draw_winding_overlay(frame, res)
         self.overlay_ready.emit(self.overlays["winding"], "Sargı analizi: " + res.label_tr)
@@ -305,9 +367,13 @@ class AnalysisPanel(QWidget):
         from cross_section.analysis import draw_cross_section_overlay
 
         self.last_section = res
+        self.last_frames["section"] = frame
         self.results["section"] = dict(res.as_dict(), summary_tr=res.summary_tr())
         lines = [res.summary_tr()] + [f"Uyarı: {w}" for w in res.warnings] + [f"Süre: {res.processing_ms:.0f} ms"]
         self.section_label.setText("\n".join(lines))
+        self.fix_cores_button.setEnabled(True)
+        if res.n_cores:
+            self.fix_cores_spin.setValue(int(res.n_cores))
         self.overlays["section"] = draw_cross_section_overlay(frame, res)
         self.overlay_ready.emit(self.overlays["section"], f"Uç kesit analizi: {res.n_cores or 0} damar")
         self.log.emit("Uç kesit analizi: " + res.summary_tr().replace("\n", " | "))

@@ -33,8 +33,9 @@ from image_processing.round_detector import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+from config import DATA_ROOT  # noqa: E402  (v0.17: kurulu sürümde yazılabilir klasör)
 BUILTIN_MODEL = Path(__file__).resolve().parent / "builtin" / "round_verifier_synthetic.npz"
-USER_MODEL = PROJECT_ROOT / "models" / "round_verifier_user.npz"
+USER_MODEL = DATA_ROOT / "models" / "round_verifier_user.npz"
 
 FEATURE_NAMES = (
     "outer_support", "outer_resid_rel", "outer_strength_rel", "ellipse_ratio", "log_radius_rel",
