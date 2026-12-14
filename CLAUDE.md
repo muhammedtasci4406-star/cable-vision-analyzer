@@ -136,3 +136,22 @@
   ayrı süreçte dener → başarılıysa ana süreçte önceden içe aktarır, çökerse `block_onnxruntime` (OpenCV dnn).
 - `onnxruntime_blocked()` denetimi: `ai/yolo_runtime._OnnxModel`, `ocr/engine.get_engine`, `training/classifier.onnx_cpu_latency_ms`.
 - `CVA_NO_ONNXRUNTIME=1` elle kapatır. `--check` ayrı süreç denemesini de yapar.
+
+## v0.18 (14.12.2026): CVA 1.0 Faz 1 + ölçüm çekirdeği
+- Faz 1: `CameraWorker` kopunca otomatik yeniden bağlanır (`CameraConfig.auto_reconnect`, gecikmeler
+  1/2/4/8 s, en çok 15 deneme) ve uygulanmış ayarları geri yükler; `camera/profiles.py` (JSON, Faz 6'da
+  DB'ye taşınacak); `interface/camera_settings.py`; görüntü dondurma; durum çubuğunda analiz hızı;
+  `interface/navigation.py` 13 sayfa haritası (VAR/KISMI/PLANLI — planlı sayfa "henüz yok" der, gizlemez).
+- Paket döngüleri kaldırıldı: `ScaleCalibration`/`ShapeKind` → `calibration/scale_model.py`
+  (`live_diameter` yeniden dışa verir); `ai/yolo_dataset.py` → `simulation/yolo_dataset.py`;
+  `straighten_patch` → `ai/patches.py`; `last_training_time` → `training/registry.py`. `interface` `tools`'u
+  içe aktarmaz. Yeni kodda paketler arası döngü kurma.
+- Ölçüm çekirdeği: `measurement/edge_subpixel.py` (Gauss ESF + LM, vektörel `fit_esf_batch`, komşu kenar
+  ayırma, gürültü tabanlı ışın eleme, eğrilik düzeltmesi R≈r50+σ²/2r50), `measurement/circle_fit.py`
+  (Kåsa/Taubin/geometrik LM/RANSAC, kovaryans belirsizliği). Canlı uç kesit, yan görünüş, kesit damar ve
+  iletken çapları bunu kullanır; `live_diameter.USE_ESF_EDGES` ile kapatılabilir.
+- Kesit DIŞ kılıf çapı bilerek eski yöntemde (`cross_section.analysis.REFINE_OUTER_JACKET = False`):
+  ince kılıf halkası tek basamak modeline uymuyor, sentetikte daha kötü ölçtü. Çift kenarlı model gelmeden açma.
+- Önce/sonra: `python -m tools.benchmark_measurement_core --tohum 5 --md çıktı.md` (SENTETİK; gerçek
+  doğruluk diye sunma). `tests/unit/test_v18_measurement_core.py` yeni çekirdeğin eskiden kötü olmadığını denetler.
+- Canlı karede çekirdek maliyeti ≈ +20 ms (640×480, iki çember). Işın döngüsünü Python'a geri çevirme.

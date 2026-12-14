@@ -92,6 +92,14 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.18 (CVA 1.0 Faz 1 + ölçüm çekirdeği)
+
+Kamera koparsa kendiliğinden yeniden bağlanır, kamera ayarları panelden uygulanır ve profil olarak saklanır,
+görüntü dondurulabilir, durum çubuğu analiz hızını gösterir, **Sayfalar** menüsü 13 sayfalık hedef yapıyı
+(var / kısmi / planlı) gösterir. Çap ölçümü alt piksel kenar modeli (ESF) + geometrik çember uydurma +
+bulanıklık düzeltmesi kullanır; önce/sonra karşılaştırması `python -m tools.benchmark_measurement_core`
+(sentetik görüntülerle; gerçek kamera doğruluğu değildir).
+
 ### v0.17 üst düzey özellikler
 
 Doğrulama sihirbazı (%90 hedefi, Gage R&R), çok ipuçlu katalog eşleştirme, iki yönlü ölçüm, üretim modu

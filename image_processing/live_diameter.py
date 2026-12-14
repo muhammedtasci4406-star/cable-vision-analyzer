@@ -35,6 +35,7 @@ import numpy as np
 
 from core.status import MeasurementStatus
 from core.types import UNIT_MM, UNIT_PX, MeasuredValue
+from measurement.edge_subpixel import fit_esf, refine_circle
 from calibration.scale_model import ScaleCalibration, ShapeKind  # noqa: F401  (geriye uyumlu yeniden dışa aktarım)
 from image_processing.round_detector import RoundObject, RoundTracker, detect_round_objects
 
@@ -47,6 +48,9 @@ ROUND_MIN_CIRCULARITY = 0.75
 SIDE_SECTIONS = 21
 ROUND_RAYS = 90
 PROFILE_STEP_PX = 0.25
+# CVA 1.0 ölçüm çekirdeği (measurement.edge_subpixel / circle_fit). False → v0.17 yöntemi (karşılaştırma için).
+USE_ESF_EDGES = True
+ESF_HALF_WINDOW_PX = 6.0
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,8 @@ def analyze_frame(
                 side = _analyze_silhouette(roi, gray, scale, t0)
                 if side.kind is ShapeKind.SIDE and side.status is MeasurementStatus.OK:
                     return side
+            if USE_ESF_EDGES:
+                objs = [_refine_round_object(gray, objs[0])] + objs[1:]
             res = _round_result(roi, objs, scale, t0, full, next_s)
             if full and (roi.w < w_img or roi.h < h_img) and _container_outside_roi(frame, roi, objs[0]):
                 from dataclasses import replace as _replace
@@ -189,6 +195,41 @@ def analyze_frame(
                     "damar olabilir. Çerçeveyi büyütün (Çerçeve %100) veya kamerayı uzaklaştırın.",) + res.warnings)
             return res
     return _analyze_silhouette(roi, gray, scale, t0)
+
+
+ROUND_REFINE_MIN_AXIS_RATIO = 0.97   # eliptik (eğik kesim) nesnede çember iyileştirmesi yapılmaz
+
+
+def _refine_round_object(gray: np.ndarray, o: RoundObject) -> RoundObject:
+    """CVA 1.0 ölçüm çekirdeği: birincil yuvarlak nesnenin dış (ve varsa iç) çapını ESF kenarları + geometrik
+    çember + eğrilik düzeltmesiyle yeniden ölçer. Eliptik nesnede veya iyileştirme tutarsızsa nesne aynen döner."""
+    from dataclasses import replace as _replace
+
+    if o.outer.major <= 0 or o.outer.minor / o.outer.major < ROUND_REFINE_MIN_AXIS_RATIO:
+        return o
+    gray_f = gray.astype(np.float32)
+    (cx, cy), r = o.outer.center, o.outer.major / 2
+    rc = refine_circle(gray_f, cx, cy, r, n_rays=ROUND_RAYS)
+    if rc is None or abs(rc.r50 - r) > max(2.0, 0.05 * r) or math.hypot(rc.cx - cx, rc.cy - cy) > 0.1 * r:
+        return o
+    note = (f"CVA 1.0 çekirdeği: ESF kenar (σ ≈ {rc.sigma:.2f} px), {rc.fit_method} çember, "
+            f"eğrilik düzeltmesi {2 * (rc.r - rc.r50):+.2f} px; önceki yöntem {o.outer.major:.2f} px")
+    u = rc.u_diameter if rc.u_diameter is not None else o.outer_d.std_uncertainty
+    outer_d = _replace(o.outer_d, value=rc.diameter, std_uncertainty=u,
+                       expanded_uncertainty=None if u is None else COVERAGE_K * u,
+                       coverage_factor=None if u is None else COVERAGE_K,
+                       method="isinsal_esf_lm_egrilik", notes=tuple(o.outer_d.notes) + (note,))
+    inner_d = o.inner_d
+    if o.inner is not None and o.inner_d.value is not None and o.inner.major > 0 \
+            and o.inner.minor / o.inner.major >= ROUND_REFINE_MIN_AXIS_RATIO:
+        (ix, iy), ir = o.inner.center, o.inner.major / 2
+        ri = refine_circle(gray_f, ix, iy, ir, n_rays=ROUND_RAYS)
+        if ri is not None and abs(ri.r50 - ir) <= max(2.0, 0.05 * ir):
+            ui = ri.u_diameter if ri.u_diameter is not None else o.inner_d.std_uncertainty
+            inner_d = _replace(o.inner_d, value=ri.diameter, std_uncertainty=ui,
+                               expanded_uncertainty=None if ui is None else COVERAGE_K * ui,
+                               coverage_factor=None if ui is None else COVERAGE_K, method="isinsal_esf_lm_egrilik")
+    return _replace(o, outer_d=outer_d, inner_d=inner_d)
 
 
 def _container_outside_roi(frame: np.ndarray, roi: Roi, primary: RoundObject) -> bool:
@@ -495,7 +536,28 @@ def _profile_edges(gray_f, p0, direction, half_len, fg, bg):
     s_right = s[-1] - i_right_rev * PROFILE_STEP_PX
     if s_right <= s_left:
         return None
+    if USE_ESF_EDGES:
+        raw = prof[valid[0] : valid[-1] + 1]
+        s_left = _esf_refine(s, raw, s_left, s_right - s_left)
+        s_right = _esf_refine(s, raw, s_right, s_right - s_left)
+        if s_right <= s_left:
+            return None
     return s_left, s_right
+
+
+def _esf_refine(s: np.ndarray, raw: np.ndarray, s_edge: float, width: float) -> float:
+    """CVA 1.0 ölçüm çekirdeği: %50 eşik geçişini yerel ESF uydurmasıyla iyileştirir (düz kenar).
+
+    Global ön plan/arka plan seviyesi hatası ve aydınlatma eğimi kenarı kaydırmaz. Uydurma başarısızsa veya
+    sonuç 3 px'ten fazla kayıyorsa eşik sonucu korunur."""
+    half = min(ESF_HALF_WINDOW_PX, 0.45 * width)
+    sel = np.abs(s - s_edge) <= half
+    if sel.sum() < 8:
+        return s_edge
+    fit = fit_esf(s[sel], raw[sel], s_edge, 1.5)
+    if not fit.ok or fit.s0 is None or abs(fit.s0 - s_edge) > 3.0:
+        return s_edge
+    return fit.s0
 
 
 def _robust(values: np.ndarray) -> np.ndarray:
@@ -640,6 +702,28 @@ def _measure_round(gray_f, mask, contour, fg, bg):
     st["ellipse_ratio"] = 1.0
     warnings = []
     status = MeasurementStatus.OK
+    method = "uc_kesit_isinsal_altpiksel_cember"
+    u = float(np.std(radii, ddof=1)) * 2 / math.sqrt(len(radii))
+    diameter = 2 * fr
+    # CVA 1.0 ölçüm çekirdeği: ESF kenarları + geometrik (LM) çember + bulanıklık eğrilik düzeltmesi
+    if USE_ESF_EDGES:
+        rc = refine_circle(gray_f, fcx, fcy, fr, n_rays=ROUND_RAYS)
+        if rc is not None and abs(rc.r50 - fr) <= max(2.0, 0.05 * fr):
+            delta = 2 * rc.r - diameter
+            for k in ("mean", "median", "min", "max"):
+                st[k] += delta
+            st["edge_sigma_px"] = rc.sigma
+            st["curvature_correction_px"] = 2 * (rc.r - rc.r50)
+            fcx, fcy, fr = rc.cx, rc.cy, rc.r
+            diameter = rc.diameter
+            if rc.u_diameter is not None:
+                u = rc.u_diameter
+            method = "uc_kesit_esf_lm_egrilik"
+            if rc.sigma >= 0.25 * rc.r50:
+                status = MeasurementStatus.LOW_CONFIDENCE
+                warnings.append(f"Kenar çok bulanık (σ ≈ {rc.sigma:.1f} px): eğrilik düzeltmesi büyük, odaklayın")
+        else:
+            warnings.append("ESF alt-piksel iyileştirmesi yapılamadı; %50 eşik yöntemi kullanıldı")
     if len(contour) >= 5:
         (_, _), (ma, mb), _ = cv2.fitEllipse(contour)
         ratio = min(ma, mb) / max(ma, mb) if max(ma, mb) > 0 else 1.0
@@ -650,10 +734,9 @@ def _measure_round(gray_f, mask, contour, fg, bg):
     if len(pts) < 0.7 * ROUND_RAYS:
         status = MeasurementStatus.LOW_CONFIDENCE
         warnings.append(f"Işınların yalnızca {len(pts)}/{ROUND_RAYS} tanesinde kenar bulundu")
-    u = float(np.std(radii, ddof=1)) * 2 / math.sqrt(len(radii))
-    return {"diameter": 2 * fr, "u": u, "n": len(pts), "stats": st, "points": [tuple(p) for p in pts],
+    return {"diameter": diameter, "u": u, "n": len(pts), "stats": st, "points": [tuple(p) for p in pts],
             "circle": (fcx, fcy, fr), "status": status, "warnings": warnings,
-            "method": "uc_kesit_isinsal_altpiksel_cember"}
+            "method": method}
 
 
 def _failed(roi, status, message, t0, kind=None, circularity=None) -> LiveDiameterResult:

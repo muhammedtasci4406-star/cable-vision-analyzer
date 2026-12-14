@@ -29,6 +29,7 @@ import cv2
 import numpy as np
 
 from core.status import MeasurementStatus
+from measurement.edge_subpixel import refine_circle
 from core.types import UNIT_MM, UNIT_PX, MeasuredValue
 from image_processing.round_detector import (
     Candidate,
@@ -172,6 +173,22 @@ def _to_unit(px_value: float | None, u_px: float | None, k: float | None, scale_
                          notes=("TAHMİNİ: tek referanslı hızlı ölçek; doğrulanmış kalibrasyon değildir.",))
 
 
+METHOD_V2 = "kesit_esf_lm_egrilik_v2"
+# Dış kılıf kesitte ince bir halkadır: dış kenarın hemen içinde ikinci bir basamak (kılıf → dolgu/damar) var.
+# Tek basamaklı ESF modeli bunu ayıramıyor; sentetik karşılaştırmada (tools/benchmark_measurement_core.py)
+# dış çapı v0.17 yönteminden KÖTÜ ölçtü (σ=4 px: +0.7 → +2.1 px). Bu yüzden kesit dış çapı v0.17 yöntemiyle
+# kalır; çift kenarlı (iki basamaklı) ESF modeli eklendiğinde açılacak. Damar ve iletken çapları çekirdeği kullanır.
+REFINE_OUTER_JACKET = False
+
+
+def _refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float):
+    """Ölçüm çekirdeğiyle iyileştirme; tutarsızsa (yarıçap %5 / 2 px'ten fazla kayarsa) None → eski sonuç kalır."""
+    ref = refine_circle(gray_f, cx, cy, r, n_rays=90)
+    if ref is None or abs(ref.r50 - r) > max(2.0, 0.05 * r) or math.hypot(ref.cx - cx, ref.cy - cy) > 0.1 * r:
+        return None
+    return ref
+
+
 def _fit_u(fit) -> float | None:
     n = len(fit.points)
     return fit.residual_std / math.sqrt(n) if n > 3 else None
@@ -279,7 +296,17 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
     if ring_out.size and abs(float(np.median(ring_out)) - float(np.median(border))) > 8:
         warnings.append("Dış sınırın dışında zeminden farklı bir katman var: dış kılıf zeminle düşük kontrastlı "
                         "olabilir, bulunan dış çap küçük çıkabilir. Kesiti açık renkli düz bir zemine koyun.")
-    od = _to_unit(D, _fit_u(outer.outer), mm_per_px, scale_id, method, scale=scale)
+    # CVA 1.0 ölçüm çekirdeği: ESF kenarları + geometrik çember + bulanıklık eğrilik düzeltmesi
+    gray_f = gray.astype(np.float32)
+    od_u = _fit_u(outer.outer)
+    od_method = method
+    ref = _refine_circle(gray_f, cx, cy, R) if REFINE_OUTER_JACKET else None
+    if ref is not None:
+        cx, cy, R = ref.cx, ref.cy, ref.r
+        D = 2 * R
+        od_u = ref.u_diameter if ref.u_diameter is not None else od_u
+        od_method = METHOD_V2
+    od = _to_unit(D, od_u, mm_per_px, scale_id, od_method, scale=scale)
 
     # --- damar analizi (v0.7): küçültülmüş görüntüde, sonra tam çözünürlüğe çevrilir
     found, core_notes = _find_cores(bgr, objs, outer, cx, cy, R)
@@ -288,14 +315,28 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
     cores = []
     for i, fc in enumerate(found, 1):
         ox, oy, r = fc.cx, fc.cy, fc.r
-        kd_px = 2 * fc.cond_r if fc.cond_r is not None and 0.3 < fc.cond_r / r < 0.95 else None
+        core_u, core_method = fc.u_d, method
+        cond_r, cond_u, cond_method = fc.cond_r, fc.cond_u_d, method
+        if not fc.estimated:
+            ref = _refine_circle(gray_f, ox, oy, r)
+            if ref is not None:
+                ox, oy, r = ref.cx, ref.cy, ref.r
+                core_u = ref.u_diameter if ref.u_diameter is not None else core_u
+                core_method = METHOD_V2
+        if cond_r is not None and 0.3 < cond_r / r < 0.95:
+            ref = _refine_circle(gray_f, ox, oy, cond_r)
+            if ref is not None and math.hypot(ref.cx - ox, ref.cy - oy) < 0.5 * r:
+                cond_r = ref.r
+                cond_u = ref.u_diameter if ref.u_diameter is not None else cond_u
+                cond_method = METHOD_V2
+        kd_px = 2 * cond_r if cond_r is not None and 0.3 < cond_r / r < 0.95 else None
         col = fc.color
-        core_mv = _to_unit(2 * r, fc.u_d, mm_per_px, scale_id, method, scale=scale)
+        core_mv = _to_unit(2 * r, core_u, mm_per_px, scale_id, core_method, scale=scale)
         if fc.estimated:
             core_mv = replace(core_mv, method=ESTIMATED_CORE_METHOD, notes=core_mv.notes + (
                 "TAHMİNİ: damar yalıtım sınırı görülmedi; çap, damarların birbirine değdiği varsayımıyla "
                 "komşu damar merkez uzaklığından çıkarıldı.",))
-        kd = _to_unit(kd_px, fc.cond_u_d if kd_px is not None else None, mm_per_px, scale_id, method, scale=scale)
+        kd = _to_unit(kd_px, cond_u if kd_px is not None else None, mm_per_px, scale_id, cond_method, scale=scale)
         area = secs = None
         if kd.unit == UNIT_MM and kd.value is not None:
             area = math.pi * kd.value ** 2 / 4
