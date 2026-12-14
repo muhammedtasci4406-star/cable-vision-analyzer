@@ -40,6 +40,11 @@ def _pct(v) -> str:
     return "—" if v is None else f"%{v * 100:.1f}"
 
 
+def _score(v) -> str:
+    """Model skoru 0–1 ölçeğinde yazılır; yüzde gibi gösterilmez (ölçüm doğruluğu / olasılık değildir)."""
+    return "—" if v is None else f"{v:.2f}"
+
+
 def report_html(report: dict | None) -> str:
     if not report:
         return "<i>Bu modelin değerlendirme raporu yok.</i>"
@@ -69,7 +74,7 @@ def report_html(report: dict | None) -> str:
         d = rr.get("ai_diameter_px")
         parts.append("<br><b>Tek gerçek kare (kullanıcının yüzüğü)</b>")
         parts.append(f"Klasik: {rr.get('classic_found')} nesne, AI ile: {rr.get('ai_found')} nesne"
-                     + (f", AI skoru {_pct(rr.get('ai_score'))}, dış çap {d:.1f} px (AI çapı değiştirmez)"
+                     + (f", AI skoru {_score(rr.get('ai_score'))} (olasılık değil), dış çap {d:.1f} px (AI çapı değiştirmez)"
                         if d else ""))
     parts.append("<br><span style='color:#888'>Bu sayılar sentetik veriye ve tek gerçek kareye dayanır; "
                  "gerçek kamera başarımı ancak sizin etiketlediğiniz numunelerle ölçülür.</span>")
@@ -143,7 +148,7 @@ class LabelDialog(QDialog):
         self.preview.undo.connect(self.undo_manual_box)
         self.list = QListWidget()
         for i, p in enumerate(proposals):
-            s = "AI —" if p["ai_score"] is None else f"AI %{p['ai_score'] * 100:.0f}"
+            s = "AI skoru —" if p["ai_score"] is None else f"AI skoru {p['ai_score']:.2f}"
             it = QListWidgetItem(f"#{i + 1}: Ø {p['diameter_px']:.1f} px, {s}, kaynak {', '.join(p['sources'])}"
                                  + (" , iç kenar var" if p["inner"] else ""))
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)

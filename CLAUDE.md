@@ -170,3 +170,15 @@
   (Theil–Sen ile aykırı kesit), `measurement/manual.py` + `interface/manual_measure.py`.
 - Kesit dış kılıfı iki basamaklı ESF (`fit_esf2_batch`) — vektörel kalmalı.
 - Testler: `tests/unit/test_v19_metrology.py`, `tests/integration/test_v19_faz2_ui.py` (görüntüler SENTETİK).
+
+## v0.20 (14.12.2026): CVA 1.0 Faz 3 (AI, küçültülmüş — YOLO yükseltmesi YOK, kullanıcı kararı)
+- `ai/onnx_backend.py` (OnnxModel, select_providers, letterbox, available_providers), `ai/yolo_postprocess.py`
+  (SegDetection, decode_seg); `ai/yolo_runtime` eski adları yeniden dışa verir (testler `yr.USER_DIR`,
+  `yr._SEG`, `yr._CLS` üzerinde monkeypatch yapar — `_SEG/_CLS` artık dict önbellek, None = temizle).
+- `ai/assignment.py`: profiller KESIT (kablo_uc+damar, round_detector) / DIS_YUZEY (kablo_yan, winding_cls);
+  kaynak otomatik/yerlesik/kullanici/kapali; `kullanici` seçiliyken model yoksa yerleşiğe SESSİZCE düşme.
+  Etkin atama modül düzeyinde (`active()/set_active()`), MainWindow açılışta `results/model_atama.json` yükler.
+- `ai/model_card.py`: durum YOK/EGITILMEDI/ADAY_SENTETIK/ADAY/DOGRULANDI; DOGRULANDI yalnız meta'da
+  registry_version varsa (model kaydı kuralı). Metrik her zaman kapsamıyla. Yeni model eklerken KNOWN_LIMITS yaz.
+- AI skoru arayüzde yüzde olarak yazılmaz (0–1 "skor", olasılık/ölçüm doğruluğu değil).
+- Testler: `tests/unit/test_v20_ai_faz3.py`, `tests/integration/test_v20_model_cards_ui.py`.

@@ -92,6 +92,15 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.20 (CVA 1.0 Faz 3 — yapay zekâ, küçültülmüş)
+
+YOLO yükseltilmedi; mevcut YOLO11n modelleri korundu. **Yapay Zekâ → Model kartları ve profil ataması…**
+penceresi her modelin durumunu (yalnız sentetik / gerçek veriyle doğrulanmadı / doğrulandı / EĞİTİLMEDİ),
+eğitim verisini, başarımının kapsamını, lisansını ve bilinen sınırlarını gösterir. Uç kesit ve dış yüzey
+profilleri için hangi modelin kullanılacağı (otomatik / yerleşik / kullanıcı modeli / kapalı) ve CPU/GPU
+seçimi buradan yapılır (`results/model_atama.json`). Durum çubuğunda AI süresi analiz hızından ayrı gösterilir.
+Kablo ailesi ve kusur türü modelleri gerçek veri olmadan eğitilmeyecek; kartta "EĞİTİLMEDİ" görünür.
+
 ### v0.19 (CVA 1.0 Faz 2 — metroloji)
 
 Kalibrasyon penceresi (Ölçüm → Kalibrasyon…) artık **ChArUco** tahtası destekler: tahta PDF'i programdan

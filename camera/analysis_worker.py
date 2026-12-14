@@ -38,6 +38,8 @@ class AnalysisWorker(QObject):
     background_status = pyqtSignal(bool, str)   # zemin öğrenildi mi, Türkçe açıklama
     # CVA 1.0 Faz 1: canlı analiz (AI dahil) hızı kamera okuma hızından AYRI raporlanır: (analiz/s, son süre ms)
     rate_updated = pyqtSignal(float, float)
+    # Faz 3: AI aday önerisinin kendi süresi (ms) — yalnız AI çalıştığında (aday tarama anlarında) gönderilir
+    ai_time_updated = pyqtSignal(float)
     _process = pyqtSignal(object, float, bool, bool)   # kare, zaman, canlı analiz?, kalite?
 
     def __init__(self) -> None:
@@ -133,6 +135,10 @@ class AnalysisWorker(QObject):
                     return
                 self.last_processing_ms = (time.perf_counter() - t0) * 1000.0
                 self._count_rate()
+                ai_ms = getattr(self._ai, "last_ms", None) if self._ai_enabled else None
+                if ai_ms is not None:
+                    self._ai.last_ms = None
+                    self.ai_time_updated.emit(float(ai_ms))
                 if self.live_enabled:          # bu arada kapatıldıysa sonucu gönderme
                     self.last_result = result
                     self.analysis_ready.emit(result)

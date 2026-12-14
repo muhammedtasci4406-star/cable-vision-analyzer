@@ -427,6 +427,7 @@ class CameraController(QObject):
     disconnected = pyqtSignal(str)
     fps_updated = pyqtSignal(float)
     analysis_rate = pyqtSignal(float, float)    # canlı analiz hızı (1/s), son analiz süresi (ms)
+    ai_time = pyqtSignal(float)                 # Faz 3: AI aday önerisi süresi (ms), analizden ayrı
     reconnecting = pyqtSignal(int, int, float)
     reconnected = pyqtSignal(object)
     reconnect_failed = pyqtSignal(str)
@@ -498,6 +499,7 @@ class CameraController(QObject):
         self._worker.reconnected.connect(self.reconnected)
         self._worker.reconnect_failed.connect(self.reconnect_failed)
         an.rate_updated.connect(self.analysis_rate)
+        an.ai_time_updated.connect(self.ai_time)
         an.analysis_ready.connect(self.analysis_ready)
         an.quality_ready.connect(self.quality_ready)
         self._running = False

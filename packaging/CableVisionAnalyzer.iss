@@ -1,10 +1,10 @@
-; Inno Setup betiği (v0.19). Derleme: "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\CableVisionAnalyzer.iss
+; Inno Setup betiği (v0.20). Derleme: "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\CableVisionAnalyzer.iss
 ; Önce: pyinstaller packaging\cva.spec --noconfirm  (dist\CableVisionAnalyzer oluşur)
 ; Lisans uyarısı: PyQt5 GPL v3'tür; kapalı kaynak ticari dağıtım için Riverbank ticari lisansı veya PySide6
 ; (LGPL) geçişi gerekir. Ultralytics (AGPL) pakete DAHİL EDİLMEZ.
 
 #define AppName "Cable Vision Analyzer"
-#define AppVersion "0.19.0"
+#define AppVersion "0.20.0"
 #define AppExe "CableVisionAnalyzer.exe"
 
 [Setup]

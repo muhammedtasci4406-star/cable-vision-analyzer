@@ -161,6 +161,9 @@ class MainWindow(QMainWindow):
         self._pending_calibration_id: str | None = None   # v0.19: profille gelen kalibrasyon (ayarlar oturunca)
         self.frozen = False
         self.workspace = ProjectDB(config.paths.workspace_db_path())
+        # CVA 1.0 Faz 3: profil başına model ataması (uç kesit / dış yüzey) ve çalıştırma cihazı
+        self.model_assignment_path = Path(config.paths.results_dir) / "model_atama.json"
+        self._load_model_assignment()
 
         self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Mühendislik Çalışma Alanı")
         self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks | QMainWindow.AllowNestedDocks)
@@ -333,12 +336,15 @@ class MainWindow(QMainWindow):
         self.fps_label = QLabel("FPS: —")
         self.analysis_rate_label = QLabel("Analiz: —")
         self.analysis_rate_label.setToolTip("Canlı analiz (klasik + AI aday önerisi) hızı; kamera okuma hızından ayrıdır.")
+        self.ai_time_label = QLabel("AI süresi: —")
+        self.ai_time_label.setToolTip("Yapay zekâ aday önerisinin son süresi (YOLO + dedektör). Analiz hızına dahildir "
+                                      "ama ayrı gösterilir; AI kapalıyken güncellenmez.")
         self.size_label = QLabel("Kare: —")
         self.quality_status = QLabel("Kalite: —")
         self.user_status = QLabel("Kullanıcı: —")
         self.statusBar().addWidget(self.state_label, 1)
         for w in (self.user_status, self.sample_status, self.scale_status, self.undistort_status, self.ai_status_label, self.quality_status, self.size_label,
-                  self.fps_label, self.analysis_rate_label):
+                  self.fps_label, self.analysis_rate_label, self.ai_time_label):
             self.statusBar().addPermanentWidget(w)
 
         self._update_folder_label()
@@ -494,6 +500,7 @@ class MainWindow(QMainWindow):
         m_ai.addAction("Dedektörü kendi karelerimle eğit", lambda: self.ai_panel.start_detector_training())
         m_ai.addAction("Yerleşik dedektöre dön", self.ai_panel.on_detector_revert)
         m_ai.addSeparator()
+        m_ai.addAction("Model kartları ve profil ataması (CPU/GPU)…", self.open_model_cards)
         m_ai.addAction("Model atölyesi (veri seti, eğitim, model kaydı, anomali)…", self.open_workshop)
         m_ai.addAction("Aktif öğrenme durumu…", self.show_learning_status)
         self.menu_ai = m_ai
@@ -584,7 +591,7 @@ class MainWindow(QMainWindow):
         self.left_dock.setVisible(adv)
         self.bottom_dock.setMaximumHeight(16777215 if adv else 230)
         self.left_dock.toggleViewAction().setVisible(adv)
-        for w in (self.undistort_status, self.ai_status_label, self.size_label, self.sample_status):
+        for w in (self.undistort_status, self.ai_status_label, self.ai_time_label, self.size_label, self.sample_status):
             w.setVisible(adv)
         QTimer.singleShot(0, lambda: self.resizeDocks([self.bottom_dock], [300 if adv else 200], Qt.Vertical))
         self._update_record_enabled()
@@ -1205,6 +1212,39 @@ class MainWindow(QMainWindow):
         self.log_event(f"Aktif öğrenme: {task} {predicted or '—'} → {corrected} ({c.image_id})")
         self.last_learning_status = st
 
+    # ------------------------------------------------- model kartları ve atama (v0.20, Faz 3)
+
+    def _load_model_assignment(self) -> None:
+        from ai.assignment import AssignmentError, ModelAssignment, set_active
+
+        try:
+            a = ModelAssignment.load(self.model_assignment_path)
+        except AssignmentError as exc:
+            log.error("%s", exc)
+            self._model_assignment_error = str(exc)
+            a = ModelAssignment()
+        else:
+            self._model_assignment_error = None
+        set_active(a)
+        if a.as_dict() != ModelAssignment().as_dict():
+            self.controller.reload_detector()     # analiz iş parçacığı varsayılan atamayla başlamış olabilir
+
+    def open_model_cards(self):
+        from interface.model_cards_dialog import ModelCardsDialog
+
+        if getattr(self, "model_cards_dialog", None) is None:
+            d = ModelCardsDialog(self.model_assignment_path, parent=self)
+            d.assignment_changed.connect(lambda _a: self.controller.reload_detector())
+            d.log.connect(self.log_event)
+            d.log.connect(lambda msg: self.workspace.log("MODEL_ATAMA", msg))
+            self.model_cards_dialog = d
+        if self._model_assignment_error:
+            self.model_cards_dialog.status.setText(f"{self._model_assignment_error} — varsayılan atama kullanılıyor.")
+        self.model_cards_dialog.refresh()
+        self.model_cards_dialog.show()
+        self.model_cards_dialog.raise_()
+        return self.model_cards_dialog
+
     def show_learning_status(self, show: bool = True):
         from dataset_tools import active_learning as al
         from training.registry import last_training_time
@@ -1427,6 +1467,7 @@ class MainWindow(QMainWindow):
         c.quality_ready.connect(self.on_quality)
         c.fps_updated.connect(lambda fps: self.fps_label.setText(f"Okuma hızı: {fps:.1f} FPS"))
         c.analysis_rate.connect(self.on_analysis_rate)
+        c.ai_time.connect(self.on_ai_time)
         c.property_set.connect(self.on_property_set)
         c.reconnecting.connect(self.on_reconnecting)
         c.reconnected.connect(self.on_reconnected)
@@ -2033,6 +2074,9 @@ class MainWindow(QMainWindow):
         if frozen:
             self.controller.capture()          # ekranda kalan kare = yakalanan tam çözünürlüklü kare
         self.log_event("Önizleme donduruldu." if frozen else "Önizleme yeniden canlı.")
+
+    def on_ai_time(self, ms: float) -> None:
+        self.ai_time_label.setText(f"AI süresi: {ms:.0f} ms")
 
     def on_analysis_rate(self, rate: float, last_ms: float) -> None:
         self.analysis_rate_label.setText("Analiz: —" if rate <= 0 else f"Analiz: {rate:.1f}/s ({last_ms:.0f} ms)")

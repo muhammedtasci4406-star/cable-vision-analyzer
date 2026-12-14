@@ -325,7 +325,7 @@ def run_yolo(frame: np.ndarray, spec: CableSpec | None = None) -> dict:
     except Exception as exc:   # pragma: no cover - isteğe bağlı
         out["message"] = str(exc)
         return out
-    seg = get_cable_segmenter()
+    seg = get_cable_segmenter(profile="DIS_YUZEY" if spec is None or spec.view == "side" else "KESIT")
     if seg.available:
         dets = seg.detect(frame)
         out.update(segment_status="OK", segment_model=seg.model_name,
