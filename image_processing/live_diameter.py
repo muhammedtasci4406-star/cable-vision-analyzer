@@ -104,6 +104,7 @@ class LiveDiameterResult:
     seed: tuple[float, float] | None = None         # kullanıcının tıkladığı nokta (tam kare)
     track: dict[str, float] = field(default_factory=dict)   # kareler arası takip istatistikleri
     shape: Any = None                               # v0.12: diameter.shape.ShapeResult (ovalite / boyuna değişim)
+    profile: Any = None                             # v0.19: measurement.diameter_profile.DiameterProfile (yan görünüş)
 
     def as_dict(self) -> dict[str, Any]:
         def mv(v: MeasuredValue) -> dict[str, Any]:
@@ -132,6 +133,7 @@ class LiveDiameterResult:
             "candidates": [list(c) for c in self.candidates],
             "seed": list(self.seed) if self.seed else None, "track": dict(self.track),
             "shape": self.shape.as_dict() if self.shape is not None else None,
+            "profile": self.profile.as_dict() if self.profile is not None else None,
         }
 
 
@@ -229,7 +231,11 @@ def _refine_round_object(gray: np.ndarray, o: RoundObject) -> RoundObject:
             inner_d = _replace(o.inner_d, value=ri.diameter, std_uncertainty=ui,
                                expanded_uncertainty=None if ui is None else COVERAGE_K * ui,
                                coverage_factor=None if ui is None else COVERAGE_K, method="isinsal_esf_lm_egrilik")
-    return _replace(o, outer_d=outer_d, inner_d=inner_d)
+    outer = o.outer
+    if len(rc.edge_points) >= 12:
+        # biçim/dairesellik ESF kenar noktalarıyla hesaplanır (gradyan noktaları yerine)
+        outer = _replace(o.outer, points=rc.edge_points, u_point_px=rc.u_edge_px)
+    return _replace(o, outer=outer, outer_d=outer_d, inner_d=inner_d)
 
 
 def _container_outside_roi(frame: np.ndarray, roi: Roi, primary: RoundObject) -> bool:
@@ -292,19 +298,19 @@ def _round_result(roi: Roi, objs, scale, t0, full_scan: bool, next_s) -> LiveDia
              "tilt_deg": o.tilt_deg}
     return LiveDiameterResult(
         status=o.status, roi=roi, kind=ShapeKind.ROUND,
-        diameter_px=o.outer_d, diameter_mm=to_mm(o.outer_d, scale, ShapeKind.ROUND),
+        diameter_px=o.outer_d, diameter_mm=to_mm(o.outer_d, scale, ShapeKind.ROUND, (ex + ox, ey + oy)),
         circle=(ex + ox, ey + oy, o.outer.major / 2),
         edge_points=tuple(pts), stats_px=stats,
         circularity=o.outer.minor / o.outer.major if o.outer.major else None,
         warnings=tuple(warnings), processing_ms=(time.perf_counter() - t0) * 1000.0,
         objects=tuple(objs), inner_diameter_px=o.inner_d,
-        inner_diameter_mm=(to_mm(o.inner_d, scale, ShapeKind.ROUND) if o.inner_d.value is not None
+        inner_diameter_mm=(to_mm(o.inner_d, scale, ShapeKind.ROUND, (ex + ox, ey + oy)) if o.inner_d.value is not None
                            else MeasuredValue.not_measured(o.inner_d.status, o.inner_d.method,
                                                            note=o.inner_d.notes[0] if o.inner_d.notes else None)),
         ellipse=((ex + ox, ey + oy), (o.outer.major, o.outer.minor), o.outer.angle_deg),
         full_scan=full_scan, next_scan_s=next_s,
         ai_used=any("AI" in src for src in o.sources),
-        shape=_shape_round(o.outer.points, scale),
+        shape=_shape_round(o.outer.points, scale, o.outer.u_point_px),
     )
 
 
@@ -366,9 +372,15 @@ def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0, seg=None, profile
         coverage_factor=COVERAGE_K, n_samples=res["n"],
         notes=("Belirsizlik yalnızca görüntü içi istatistiktir; kenar yanlılığı ve ölçek dahil değildir.",),
     )
-    d_mm = to_mm(d_px, scale, kind)
-
     off = np.array([roi.x, roi.y], dtype=np.float64)
+    at = direction = None
+    if res.get("center") is not None:
+        at = (res["center"][0] + off[0], res["center"][1] + off[1])
+        direction = res.get("normal")
+    elif res.get("circle") is not None:
+        at = (res["circle"][0] + off[0], res["circle"][1] + off[1])
+    d_mm = to_mm(d_px, scale, kind, at, direction)
+
     pts = tuple((float(p[0] + off[0]), float(p[1] + off[1])) for p in res["points"])
     lines = tuple(
         ((float(a[0] + off[0]), float(a[1] + off[1])), (float(b[0] + off[0]), float(b[1] + off[1])))
@@ -386,16 +398,29 @@ def _analyze_silhouette(roi: Roi, gray: np.ndarray, scale, t0, seg=None, profile
         contrast=contrast, warnings=tuple(warnings),
         processing_ms=(time.perf_counter() - t0) * 1000.0,
         shape=(_shape_round(res["points"], scale) if kind is ShapeKind.ROUND else _shape_side(res["stats"], scale)),
+        profile=_profile(res.get("profile"), scale) if kind is ShapeKind.SIDE else None,
     )
 
 
-def _shape_round(points, scale):
+def _shape_round(points, scale, u_px=None):
     """Biçim ölçüsü ek bilgidir: hata canlı ölçümü bozmamalı."""
     try:
         from diameter.shape import round_shape
-        return round_shape(points, scale)
+        return round_shape(points, scale, u_px=u_px)
     except Exception:  # noqa: BLE001
         log.exception("Biçim (ovalite) hesabı başarısız")
+        return None
+
+
+def _profile(prof, scale):
+    """Yan görünüş çap profili (ek bilgi; hata canlı ölçümü bozmamalı, günlüğe yazılır)."""
+    if not prof:
+        return None
+    try:
+        from measurement.diameter_profile import analyze_profile
+        return analyze_profile(prof[0], prof[1], scale)
+    except Exception:  # noqa: BLE001
+        log.exception("Çap profili hesabı başarısız")
         return None
 
 
@@ -408,8 +433,12 @@ def _shape_side(stats, scale):
         return None
 
 
-def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind) -> MeasuredValue:
-    """px → mm. Ölçek yoksa veya başka görünüşe aitse değer üretilmez."""
+def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind,
+          at: tuple[float, float] | None = None, direction: tuple[float, float] | None = None) -> MeasuredValue:
+    """px → mm. Ölçek yoksa veya başka görünüşe aitse değer üretilmez.
+
+    ``at`` / ``direction``: ölçümün tam kare piksel konumu ve ölçüldüğü yön (düzlem kalibrasyonunun yerel
+    ölçeği için; pim regresyonunda kullanılmaz)."""
     if d_px.value is None:
         return MeasuredValue.not_measured(d_px.status, d_px.method)
     if scale is None:
@@ -425,14 +454,20 @@ def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind) 
     if not scale.is_validated:
         notes.append("TAHMİNİ: tek referanslı hızlı ölçek; doğrulanmış kalibrasyon değildir. "
                      "Ölçek belirsizliği ve mesafe değişimi dahil değildir.")
-    value, u, extra = scale.convert(d_px.value, d_px.std_uncertainty)
+    if scale.is_validated:
+        # CVA 1.0 Faz 2: belirsizlik motoru (ölçek + kenar + mercek + perspektif + konum; eksikler notta)
+        from uncertainty.engine import diameter_uncertainty
+
+        du = diameter_uncertainty(d_px.value, d_px.std_uncertainty, scale, kind.value, at, direction)
+        value, u, extra = du.value_mm, du.u_mm, [n for n in du.notes if not n.startswith(("Belirsizlik", "Baskın"))]
+        notes += [n for n in du.notes if n.startswith(("Belirsizlik", "Baskın"))]
+    else:
+        value, u, extra = scale.convert(d_px.value, d_px.std_uncertainty)
     if extra:
         notes += extra
-        if status is MeasurementStatus.OK:
-            status = MeasurementStatus.LOW_CONFIDENCE      # kalibrasyon aralığı dışı
-    if scale.regression is not None:
-        notes.append("Belirsizlik: pim regresyonu + kenar tekrarlanabilirliği. Perspektif, konum ve sıcaklık "
-                     "bileşenleri dahil değildir (calibration.budget ile ayrıca hesaplanır).")
+        # kalibrasyon aralığı dışı (ekstrapolasyon) / düzlem tahtası bölgesi dışı → düşük güven
+        if status is MeasurementStatus.OK and any(("Ekstrapolasyon" in n or "dışında" in n) for n in extra):
+            status = MeasurementStatus.LOW_CONFIDENCE
     return MeasuredValue(
         value=value, unit=UNIT_MM, status=status, method=d_px.method,
         std_uncertainty=u, expanded_uncertainty=(COVERAGE_K * u if u is not None else None),
@@ -597,13 +632,14 @@ def _measure_side(gray_f, mask, fg, bg):
     # birkaç derece sapabilir; bu da çapı 1/cos(sapma) kadar büyütür. Bu yüzden
     # bulunan kenar noktalarına doğru uydurulup eksen yönü düzeltilir (2. geçiş).
     for _pass in range(2):
-        widths, left_pts, right_pts = [], [], []
+        widths, left_pts, right_pts, positions = [], [], [], []
         for tt in np.linspace(tmin + 0.1 * length, tmax - 0.1 * length, SIDE_SECTIONS):
             p0 = c + tt * u
             e = _profile_edges(gray_f, p0, n, half_len, fg, bg)
             if e is None:
                 continue
             widths.append(e[1] - e[0])
+            positions.append(float(tt))
             left_pts.append(p0 + e[0] * n)
             right_pts.append(p0 + e[1] * n)
         if _pass == 0 and len(widths) >= 3:
@@ -647,6 +683,8 @@ def _measure_side(gray_f, mask, fg, bg):
     angle = math.degrees(math.atan2(u[1], u[0]))
     return {"diameter": st["median"], "u": u_med, "n": len(w_ok), "stats": st,
             "points": points, "lines": lines, "angle": angle, "status": status,
+            "profile": (tuple(positions), tuple(float(x) for x in w)), "center": (float(c[0]), float(c[1])),
+            "normal": (float(n[0]), float(n[1])),
             "warnings": warnings, "method": "yan_gorunus_dik_kesit_altpiksel"}
 
 

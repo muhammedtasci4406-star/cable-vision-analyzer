@@ -248,6 +248,14 @@ class ConformityPanel(QGroupBox):
         if shape.view == "ROUND" and shape.feret_max_px is not None:
             lines.append(f"Feret {_fmt(shape.feret_min_px, 1)}–{_fmt(shape.feret_max_px, 1)} px, dairesellik "
                          f"sapması (tepe-tepe) {_fmt(shape.out_of_roundness_px, 1)} px")
+        rd = getattr(shape, "roundness", None) or {}
+        if rd.get("mzc_px") is not None:
+            mm = f" = {_fmt(rd['mzc_mm'], 3)} mm" if rd.get("mzc_mm") is not None else ""
+            txt = (f"Dairesellik (ISO 1101, en küçük bölge): {_fmt(rd['mzc_px'], 2)} px{mm}; "
+                   f"en küçük kareler {_fmt(rd['lsc_px'], 2)} px")
+            if rd.get("resolved") is False:
+                txt += " — ölçüm gürültüsü düzeyinde (gerçek sapma bundan küçük olabilir)"
+            lines.append(txt)
         lines += list(shape.notes)
         return "\n".join(lines)
 

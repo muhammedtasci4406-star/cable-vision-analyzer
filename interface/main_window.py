@@ -140,6 +140,7 @@ class MainWindow(QMainWindow):
         self.scale: ScaleCalibration | None = None
         # v0.14: kalibrasyon sihirbazı
         self.calibration_record: CalibrationRecord | None = None
+        self.calibration_validity = None            # v0.19: calibration.validity.CalibrationValidity
         self.calibration_dialog = None
         self._props: CameraProperties | None = None
         self._last_frame: np.ndarray | None = None
@@ -1274,19 +1275,27 @@ class MainWindow(QMainWindow):
             self.on_error(status.value, f"{rec.calibration_id} bu kamera durumuyla uyumsuz: " + "; ".join(diffs)
                           + ". Etkinleştirilmedi; mm değeri üretilmez.")
             return False
+        from calibration.validity import assess
+
+        validity = assess(rec, camera_dict(self._props), warn_age_days=CALIBRATION_MAX_AGE_DAYS)
+        if not validity.mm_allowed:
+            self.on_error("CALIBRATION_INVALID", f"{rec.calibration_id} geçersiz: " + "; ".join(validity.reasons)
+                          + ". Etkinleştirilmedi; mm değeri üretilmez.")
+            return False
+        self.calibration_validity = validity
         self.calibration_record = rec
         self.scale = rec.to_scale()
         self.controller.set_scale(self.scale)
         self._apply_undistorter()
-        g = rec.regression
         self.clear_scale_button.setEnabled(True)
         self.scale_label.setText(
             f"Kalibrasyon {rec.calibration_id} ({'yan görünüş' if rec.view == 'SIDE' else 'uç kesit'}): "
-            f"D = {format_number(g.a * 1000, 3)} µm/px · D_px {g.b:+.4f} mm; {g.n} pim, artık std "
-            f"{format_number(g.residual_std_mm * 1000, 1)} µm; geçerli aralık {format_number(g.px_range[0], 1)}–"
-            f"{format_number(g.px_range[1], 1)} px. Mercek düzeltmesi: {'var' if rec.intrinsics else 'yok'}.")
-        self.scale_status.setText(f"Ölçek: {rec.calibration_id} (pim regresyonu)")
-        self.log_event(f"Kalibrasyon etkinleştirildi: {rec.calibration_id}")
+            + rec.summary() + ".")
+        self.scale_status.setText(f"Ölçek: {rec.calibration_id} "
+                                  f"({'pim regresyonu' if rec.regression else 'düzlem kalibrasyonu'})")
+        self.log_event(f"Kalibrasyon etkinleştirildi: {rec.calibration_id} ({validity.label_tr})")
+        for reason in validity.reasons:
+            self.log_event(f"Kalibrasyon notu: {reason}")
         self.workspace.log("KALIBRASYON_ETKIN", rec.calibration_id)
         self._hide_banner()
         age = rec.age_days()
@@ -1302,6 +1311,7 @@ class MainWindow(QMainWindow):
     def clear_calibration(self, reason: str = "") -> None:
         had = self.calibration_record is not None
         self.calibration_record = None
+        self.calibration_validity = None
         if self.scale is not None and self.scale.is_validated:
             self.scale = None
             self.controller.set_scale(None)

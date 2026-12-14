@@ -72,6 +72,7 @@ class EdgeFit:
     residual_std: float   # px
     mean_strength: float  # ortalama gradyan büyüklüğü
     axes: tuple[float, float] = (0.0, 0.0)  # cv2.fitEllipse sırasıyla (döndürülmüş x, y) çaplar
+    u_point_px: float | None = None         # v0.19: tek kenar noktası konum belirsizliği (ESF çekirdeği, k=1)
 
 
 @dataclass(frozen=True)

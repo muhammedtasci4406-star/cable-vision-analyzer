@@ -66,6 +66,8 @@ class ShapeResult:
     ellipse_angle_deg: float | None = None
     longitudinal: dict[str, Any] = field(default_factory=dict)   # yan görünüş: boyuna değişim
     notes: tuple[str, ...] = ()
+    # v0.19 (Faz 2): ISO 1101 dairesellik (measurement.roundness.RoundnessResult.as_dict + mm karşılıkları)
+    roundness: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         def mv(v: MeasuredValue) -> dict[str, Any]:
@@ -76,7 +78,8 @@ class ShapeResult:
                 "d_mean": mv(self.d_mean), "ovality_abs": mv(self.ovality_abs), "ovality_pct": mv(self.ovality_pct),
                 "feret_max_px": self.feret_max_px, "feret_min_px": self.feret_min_px,
                 "out_of_roundness_px": self.out_of_roundness_px, "ellipse_angle_deg": self.ellipse_angle_deg,
-                "longitudinal": dict(self.longitudinal), "notes": list(self.notes)}
+                "longitudinal": dict(self.longitudinal), "notes": list(self.notes),
+                "roundness": dict(self.roundness)}
 
 
 def _na(status: MeasurementStatus, method: str, unit: str, note: str | None = None) -> MeasuredValue:
@@ -107,6 +110,22 @@ def _circle_peak_to_peak(p: np.ndarray) -> float:
     return float(r.max() - r.min())
 
 
+def _roundness(p: np.ndarray, u_px: float | None, scale: "ScaleCalibration | None") -> dict[str, Any]:
+    """ISO 1101 dairesellik (MZC/LSC/MCC/MIC). Fark büyüklükleri yalnız ölçek eğimiyle mm'ye çevrilir."""
+    from measurement.roundness import roundness
+
+    try:
+        r = roundness(p, u_px)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    d = r.as_dict()
+    if scale is not None and scale.kind.value == "ROUND":
+        k = scale.mm_per_px
+        d.update({"mzc_mm": r.mzc_px * k, "lsc_mm": r.lsc_px * k, "calibration_id": scale.calibration_id,
+                  "noise_floor_mm": None if r.noise_floor_px is None else r.noise_floor_px * k})
+    return d
+
+
 def _px_to_mm(value_px: float, u_px: float | None, scale: "ScaleCalibration", absolute: bool,
               method: str, status: MeasurementStatus, notes: list[str]) -> MeasuredValue:
     if absolute:
@@ -133,6 +152,7 @@ def round_shape(edge_points: np.ndarray | list, scale: "ScaleCalibration | None"
     angle = float(ang if ax1 >= ax2 else (ang + 90.0) % 180.0)
     f_min, f_max, _ = feret_diameters(p)
     oor = _circle_peak_to_peak(p)
+    rnd = _roundness(p, u_px, scale)
     d_mean_px = 0.5 * (d_max_px + d_min_px)
     oval_px = d_max_px - d_min_px
     oval_pct = 100.0 * oval_px / d_mean_px
@@ -184,7 +204,7 @@ def round_shape(edge_points: np.ndarray | list, scale: "ScaleCalibration | None"
                        feret_max_px=f_max, feret_min_px=f_min, out_of_roundness_px=oor, ellipse_angle_deg=angle,
                        longitudinal={"d_max_px": d_max_px, "d_min_px": d_min_px, "d_mean_px": d_mean_px,
                                      "low_confidence_reasons": reasons},
-                       notes=tuple(notes))
+                       notes=tuple(notes), roundness=rnd)
 
 
 def confirm_face_perpendicular(shape: ShapeResult | None) -> ShapeResult | None:

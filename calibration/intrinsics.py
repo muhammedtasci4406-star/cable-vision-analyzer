@@ -38,6 +38,8 @@ class IntrinsicCalibration:
     pattern: tuple[int, int]
     square_mm: float
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    target: str = "SATRANC"                     # SATRANC (satranç tahtası) | CHARUCO
+    board: dict | None = None                   # ChArUco tahta tanımı (calibration.charuco.BoardSpec.as_dict)
 
     @property
     def K(self) -> np.ndarray:
@@ -60,14 +62,14 @@ class IntrinsicCalibration:
                 "dist_coeffs": list(self.dist_coeffs), "rms_px": self.rms_px,
                 "per_view_rms_px": list(self.per_view_rms_px), "n_views": self.n_views, "coverage": self.coverage,
                 "pattern": list(self.pattern), "square_mm": self.square_mm, "quality": self.quality,
-                "warnings": list(self.warnings)}
+                "warnings": list(self.warnings), "target": self.target, "board": self.board}
 
     @classmethod
     def from_dict(cls, d: dict) -> "IntrinsicCalibration":
         return cls(tuple(d["image_size"]), tuple(tuple(r) for r in d["camera_matrix"]), tuple(d["dist_coeffs"]),
                    float(d["rms_px"]), tuple(d.get("per_view_rms_px", ())), int(d["n_views"]),
                    float(d.get("coverage", 0.0)), tuple(d["pattern"]), float(d["square_mm"]),
-                   tuple(d.get("warnings", ())))
+                   tuple(d.get("warnings", ())), d.get("target", "SATRANC"), d.get("board"))
 
 
 def board_object_points(pattern: tuple[int, int], square_mm: float) -> np.ndarray:
@@ -127,6 +129,16 @@ def calibrate(images: list[np.ndarray], pattern: tuple[int, int], square_mm: flo
         imgp.append(c)
     if len(imgp) < min_views:
         raise CalibrationError(f"Yalnızca {len(imgp)} görüntüde tahta bulundu (en az {min_views} gerekli)")
+    calib = calibrate_from_points(objp, imgp, size, model=model, pattern=pattern, square_mm=square_mm,
+                                  n_failed=len(failed))
+    return calib, failed
+
+
+def calibrate_from_points(objp: list[np.ndarray], imgp: list[np.ndarray], size: tuple[int, int],
+                          model: str = "k1k2p1p2k3", pattern: tuple[int, int] = (0, 0), square_mm: float = 0.0,
+                          n_failed: int = 0, target: str = "SATRANC", board: dict | None = None
+                          ) -> IntrinsicCalibration:
+    """Hazır nesne/görüntü nokta kümelerinden ``calibrateCamera`` + kalite ölçüleri (satranç ve ChArUco ortak)."""
     flags = 0
     if model == "k1k2":
         flags = cv2.CALIB_ZERO_TANGENT_DIST | cv2.CALIB_FIX_K3
@@ -141,12 +153,11 @@ def calibrate(images: list[np.ndarray], pattern: tuple[int, int], square_mm: flo
         warns.append(f"Yeniden izdüşüm hatası yüksek ({rms:.2f} px > {RMS_MAX_PX}): görüntüleri yeniden çekin")
     if cov < MIN_COVERAGE:
         warns.append(f"Tahta görüntünün yalnızca %{cov * 100:.0f}'ini kapladı: kenar ve köşelerde de çekim yapın")
-    if failed:
-        warns.append(f"{len(failed)} görüntüde tahta bulunamadı ve atlandı")
-    calib = IntrinsicCalibration(size, tuple(tuple(float(v) for v in r) for r in K),
-                                 tuple(float(v) for v in D.reshape(-1)), float(rms), tuple(per_view), len(imgp),
-                                 cov, tuple(pattern), float(square_mm), tuple(warns))
-    return calib, failed
+    if n_failed:
+        warns.append(f"{n_failed} görüntüde tahta bulunamadı ve atlandı")
+    return IntrinsicCalibration(size, tuple(tuple(float(v) for v in r) for r in K),
+                                tuple(float(v) for v in D.reshape(-1)), float(rms), tuple(per_view), len(imgp),
+                                cov, tuple(pattern), float(square_mm), tuple(warns), target, board)
 
 
 def undistort_image(image: np.ndarray, calib: IntrinsicCalibration) -> np.ndarray:

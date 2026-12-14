@@ -513,6 +513,7 @@ class RefinedCircle:
     # ESF kenar noktaları (x, y), eğrilik düzeltmesi radyal olarak uygulanmış; biçim/dairesellik için
     edge_points: tuple[tuple[float, float], ...] = ()
     edge_model: str = "esf"          # esf | esf+komsu (iki basamaklı model kullanılan ışın varsa)
+    u_edge_px: float | None = None   # tek kenar noktasının ESF konum belirsizliği (medyan, k=1)
 
     @property
     def diameter(self) -> float:
@@ -526,7 +527,7 @@ class RefinedCircle:
         return {"cx": self.cx, "cy": self.cy, "r": self.r, "r50": self.r50, "sigma_px": self.sigma,
                 "u_r": self.u_r, "n_ok": self.n_ok, "n_rays": self.n_rays, "fit_method": self.fit_method,
                 "curvature_applied": self.curvature_applied, "n_edge_points": len(self.edge_points),
-                "edge_model": self.edge_model}
+                "edge_model": self.edge_model, "u_edge_px": self.u_edge_px}
 
 
 def refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, n_rays: int = 90,
@@ -553,7 +554,7 @@ def refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, n_rays: in
     crop = gray_f[max(0, int(cy) - m):min(h, int(cy) + m), max(0, int(cx) - m):min(w, int(cx) + m)]
     max_rms = max(RMS_NOISE_FACTOR * estimate_noise_sigma(crop), RMS_FLOOR)
     for _ in range(max(1, passes)):
-        rr, sg, _uu, ok = refine_radial_edges(gray_f, cx, cy, np.full(n_rays, r), angles, half_window=win,
+        rr, sg, uu, ok = refine_radial_edges(gray_f, cx, cy, np.full(n_rays, r), angles, half_window=win,
                                               sigma_guess=sig or 1.5, min_contrast=min_contrast,
                                               max_rms=max_rms, neighbour_side=neighbour_side)
         n_ok = int(ok.sum())
@@ -574,5 +575,7 @@ def refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, n_rays: in
     dn = d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None]
     shifted = pts + dn * (rc - fit.r)
     pts_out = tuple((float(x), float(y)) for x, y in shifted)
+    u_ok = uu[ok]
+    u_edge = float(np.median(u_ok[np.isfinite(u_ok)])) if np.isfinite(u_ok).any() else None
     return RefinedCircle(fit.cx, fit.cy, rc, fit.r, sig, fit.u_r, n_ok, n_rays, fit.method, rc != fit.r,
-                         pts_out, "esf+komsu" if neighbour_side else "esf")
+                         pts_out, "esf+komsu" if neighbour_side else "esf", u_edge)

@@ -408,7 +408,9 @@ class CalibrationDialog(QDialog):
             mark = "● " if r.calibration_id == self.active_id else ""
             it = QListWidgetItem(f"{mark}{r.calibration_id}  —  {r.view}, "
                                  f"{r.camera.get('width')}×{r.camera.get('height')}, "
-                                 f"{r.regression.n} ölçüm" + (", mercek düzeltmeli" if r.intrinsics else ""))
+                                 + (f"{r.regression.n} pim ölçümü" if r.regression else "düzlem")
+                                 + (", düzlem" if r.regression and r.plane else "")
+                                 + (", mercek düzeltmeli" if r.intrinsics else ""))
             it.setData(Qt.UserRole, r)
             self.rec_list.addItem(it)
 
@@ -417,11 +419,9 @@ class CalibrationDialog(QDialog):
             self.rec_info.setPlainText("")
             return
         r: CalibrationRecord = item.data(Qt.UserRole)
-        g = r.regression
         self.rec_info.setPlainText(
             f"{r.calibration_id} ({r.created})\nGörünüş: {r.view}; kamera: {r.camera}\n"
-            f"a = {g.a * 1000:.3f} µm/px, b = {g.b:+.4f} mm, artık std {g.residual_std_mm * 1000:.1f} µm; "
-            f"aralık {g.px_range[0]:.1f}–{g.px_range[1]:.1f} px\n"
+            f"{r.summary()}\n"
             f"Operatör: {r.operator or '—'}; referans: {r.reference_instrument or '—'}")
 
     def activate_selected(self) -> CalibrationRecord | None:
