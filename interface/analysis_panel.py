@@ -20,7 +20,8 @@ from PyQt5.QtWidgets import QComboBox, QGridLayout, QGroupBox, QLabel, QPushButt
 
 log_ = logging.getLogger(__name__)
 
-KIND_LABEL_TR = {"winding": "Sargı analizi", "section": "Uç kesit analizi", "print": "Baskı okuma"}
+KIND_LABEL_TR = {"winding": "Sargı analizi", "section": "Uç kesit analizi", "print": "Baskı okuma",
+                 "defects": "Yüzey kusur adayları"}
 
 
 def _muted(text: str) -> QLabel:
@@ -59,6 +60,29 @@ def compute_section(frame: np.ndarray, scale: tuple[float | None, str | None], c
         return analyze_cross_section(frame, scale=sc, catalog=catalog, expected_cores=expected_cores), {}
     return analyze_cross_section(frame, mm_per_px=k, scale_id=sid, catalog=catalog,
                                  expected_cores=expected_cores), {}
+
+
+def compute_defects(frame: np.ndarray, scale: tuple) -> tuple[Any, dict]:
+    """Faz 4: yan görünüşte yüzey kusur ADAYLARI. Kablo konumu YOLO (kablo_yan) veya klasik bant bulucudan."""
+    import cv2
+
+    from surface.defects import find_surface_defects
+    from winding.analysis import _locate_band
+
+    _k, _sid, *rest = scale
+    sc = rest[0] if rest else None
+    assist = _yolo_assist(frame)
+    geo = assist.get("geometry")
+    src = "YOLO kablo_yan"
+    if geo is None:
+        gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        band = _locate_band(gray)
+        if band is None:
+            raise ValueError("Kablo yan görünüşü bulunamadı (kabloyu yatay ve çerçeveyi boydan boya geçecek "
+                             "şekilde çekin)")
+        ang, d, c = band
+        geo, src = (c, ang, d), "klasik bant bulucu"
+    return find_surface_defects(frame, geo, scale=sc), {"geo": geo, "source": src}
 
 
 def compute_print(frame: np.ndarray, catalog, engine) -> tuple[Any, dict]:
@@ -132,6 +156,22 @@ class AnalysisPanel(QWidget):
             "listelenir. Sektör (dilim) biçimli iletkenler bu sürümde desteklenmez. Uç kesit ölçeği "
             "(yuvarlak referansla alınmış) yoksa çaplar piksel olarak verilir. Sonuçlar doğrulanmamıştır."))
 
+        # --- Faz 4: dış yüzey kusur adayları
+        self.last_defects = None
+        self.defects_button = QPushButton("Yüzey kusur adaylarını bul (yakalanan kare)")
+        self.defects_label = QLabel("—")
+        self.defects_label.setWordWrap(True)
+        db = QGroupBox("Dış Yüzey: Kusur Adayları (yan görünüş)")
+        dv = QVBoxLayout(db)
+        dv.addWidget(self.defects_button)
+        dv.addWidget(self.defects_label)
+        dv.addWidget(_muted(
+            "Yüzeyin geri kalanından belirgin biçimde farklı bölgeler (çizik, ezik, kabarcık, kir olabilir) "
+            "işaretlenir. Sargı / örgü gibi düzenli desen kusur sayılmaz. Kusur TÜRÜ söylenmez: o model gerçek "
+            "kusurlu numunelerle eğitilmedi. Adayları gözle kontrol edin."))
+        self.defects_button.clicked.connect(lambda: self.run("defects"))
+        self._defects_box = db
+
         # --- kılıf baskısı (OCR)
         self.print_button = QPushButton("Kılıf baskısını oku (yakalanan kare)")
         self.print_label = QLabel("—")
@@ -178,6 +218,7 @@ class AnalysisPanel(QWidget):
         v.addWidget(sb)
         v.addWidget(pb)
         v.addWidget(wb)
+        v.addWidget(self._defects_box)
         v.addWidget(fb)
         v.addStretch(1)
         self.winding_button.clicked.connect(lambda: self.run("winding"))
@@ -230,6 +271,9 @@ class AnalysisPanel(QWidget):
         if kind == "print":
             cat, eng = self.catalog_provider(), self.print_engine
             return lambda: compute_print(frame, cat, eng)
+        if kind == "defects":
+            scale = self.scale_provider("SIDE")
+            return lambda: compute_defects(frame, scale)
         return None
 
     def run(self, kind: str) -> bool:
@@ -245,7 +289,7 @@ class AnalysisPanel(QWidget):
         if fn is None:
             return False
         self._set_buttons_enabled(False)
-        label = {"winding": self.winding_label, "section": self.section_label, "print": self.print_label}[kind]
+        label = self._labels()[kind]
         label.setText("Analiz sürüyor… (arka planda; arayüz kullanılabilir)")
         self._thread = QThread(self)
         self._worker = _AnalysisWorker(kind, fn)
@@ -267,14 +311,14 @@ class AnalysisPanel(QWidget):
             self.analysis_finished.emit(kind, False)
             return
         if error:
-            label = {"winding": self.winding_label, "section": self.section_label, "print": self.print_label}[kind]
+            label = self._labels()[kind]
             label.setText(f"Hata: {error}")
             self.log.emit(f"{KIND_LABEL_TR.get(kind, kind)} başarısız: {error}")
             self.analysis_finished.emit(kind, False)
             return
         self.last_frames[kind] = frame
-        {"winding": self._apply_winding, "section": self._apply_section, "print": self._apply_print}[kind](
-            frame, res, extra)
+        {"winding": self._apply_winding, "section": self._apply_section, "print": self._apply_print,
+         "defects": self._apply_defects}[kind](frame, res, extra)
         self.analysis_finished.emit(kind, True)
 
     def on_fix_class(self) -> bool:
@@ -305,8 +349,12 @@ class AnalysisPanel(QWidget):
             QThread.msleep(5)
         return not self.busy
 
+    def _labels(self) -> dict:
+        return {"winding": self.winding_label, "section": self.section_label, "print": self.print_label,
+                "defects": self.defects_label}
+
     def _set_buttons_enabled(self, on: bool) -> None:
-        for b in (self.winding_button, self.section_button, self.print_button):
+        for b in (self.winding_button, self.section_button, self.print_button, self.defects_button):
             b.setEnabled(on)
 
     # ------------------------------------------------------------ eşzamanlı API (geriye uyum)
@@ -377,6 +425,17 @@ class AnalysisPanel(QWidget):
         self.overlays["section"] = draw_cross_section_overlay(frame, res)
         self.overlay_ready.emit(self.overlays["section"], f"Uç kesit analizi: {res.n_cores or 0} damar")
         self.log.emit("Uç kesit analizi: " + res.summary_tr().replace("\n", " | "))
+        return res
+
+    def _apply_defects(self, frame: np.ndarray, res, extra: dict):
+        from surface.defects import draw_defects
+
+        self.last_defects = res
+        self.results["defects"] = dict(res.as_dict(), summary_tr=res.summary_tr(), locator=extra.get("source"))
+        self.defects_label.setText(res.summary_tr() + f"\nKablo konumu: {extra.get('source')}")
+        self.overlays["defects"] = draw_defects(frame, res)
+        self.overlay_ready.emit(self.overlays["defects"], f"Yüzey kusur adayları: {len(res.candidates)}")
+        self.log.emit(f"Yüzey kusur adayları: {len(res.candidates)} ({extra.get('source')})")
         return res
 
     def _apply_print(self, frame: np.ndarray, res, extra: dict):

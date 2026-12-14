@@ -42,15 +42,14 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("dashboard", "Gösterge Paneli", "Dashboard", STATUS_PLANNED, "", "Faz 6",
              "Kamera, kalibrasyon, model durumu ve son ölçümlerin özet ekranı henüz yok."),
     PageSpec("live", "Canlı Kamera", "Live Camera", STATUS_VAR, "tab:0", advanced=True),
-    PageSpec("cross_section", "Kesit Analizi", "Cross Section Analysis", STATUS_PARTIAL, "tab:3", "Faz 4",
-             "Damar sayısı, damar/iletken çapı, dış çap ve ISO 1101 dairesellik var. Yalıtım kalınlığı, tek/çok "
-             "telli ayrımı ve merkezler arası mesafe yok."),
-    PageSpec("outer_surface", "Dış Yüzey Analizi", "Outer Surface Analysis", STATUS_PARTIAL, "tab:3", "Faz 4",
-             "Dış çap, sargı, ovalite (döndürerek) ve görüntüdeki çap profili (koniklik, aykırı kesit) var. "
-             "Kusur türü tespiti yok (yalnız 'anormal bölge' adayı)."),
-    PageSpec("manual", "Manuel Ölçüm", "Manual Measurement", STATUS_PARTIAL, "call:open_manual_measure", "Faz 4",
-             "İki nokta (kenara alt piksel yapıştırmalı) uzaklık var. Çok nokta, kontur düzeltme ve otomatik "
-             "ölçümle yan yana karşılaştırma yok."),
+    PageSpec("cross_section", "Kesit Analizi", "Cross Section Analysis", STATUS_PARTIAL, "tab:3", "Faz 5",
+             "Damar sayısı, damar/iletken çapı, dış çap, ISO 1101 dairesellik, yalıtım kalınlığı (360 ışın), "
+             "eş merkezlilik ve tek/çok telli ayrımı var. Kılıf (dış örtü) kalınlığı ve sektör iletken yok; "
+             "standart sınırlarıyla GEÇ/KAL kararı Faz 5'te."),
+    PageSpec("outer_surface", "Dış Yüzey Analizi", "Outer Surface Analysis", STATUS_PARTIAL, "tab:3", "Faz 5",
+             "Dış çap, sargı, ovalite (döndürerek), çap profili ve yüzey kusur ADAYLARI var. Kusur TÜRÜ "
+             "söylenmez (gerçek kusurlu numune verisi gerekir)."),
+    PageSpec("manual", "Manuel Ölçüm", "Manual Measurement", STATUS_VAR, "call:open_manual_measure"),
     PageSpec("automatic", "Otomatik Ölçüm", "Automatic Measurement", STATUS_VAR, "tab:1"),
     PageSpec("calibration", "Kalibrasyon", "Calibration", STATUS_VAR, "call:open_calibration"),
     PageSpec("ai_models", "Yapay Zekâ Modelleri", "AI Model Management", STATUS_VAR, "tab:2", advanced=True),

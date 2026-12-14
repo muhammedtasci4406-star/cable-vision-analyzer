@@ -64,7 +64,8 @@ def _enum_tr(enum_cls, v: str | None) -> str:
         return str(v)
 
 
-ANALYSIS_TR = {"section": "Uç kesit analizi", "print": "Kılıf baskısı (OCR)", "winding": "Sargı analizi"}
+ANALYSIS_TR = {"section": "Uç kesit analizi", "print": "Kılıf baskısı (OCR)", "winding": "Sargı analizi",
+               "defects": "Dış yüzey kusur adayları"}
 
 
 class ReportError(Exception):
@@ -276,7 +277,7 @@ def _measurement_story(db, m: dict, st: dict) -> list:
 
     # --- analizler
     analyses = res.get("analyses") or {}
-    for kind in ("section", "print", "winding"):
+    for kind in ("section", "print", "winding", "defects"):
         a = analyses.get(kind)
         if not a:
             continue

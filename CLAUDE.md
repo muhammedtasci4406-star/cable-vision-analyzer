@@ -182,3 +182,18 @@
   registry_version varsa (model kaydı kuralı). Metrik her zaman kapsamıyla. Yeni model eklerken KNOWN_LIMITS yaz.
 - AI skoru arayüzde yüzde olarak yazılmaz (0–1 "skor", olasılık/ölçüm doğruluğu değil).
 - Testler: `tests/unit/test_v20_ai_faz3.py`, `tests/integration/test_v20_model_cards_ui.py`.
+
+## v0.21 (14.12.2026): CVA 1.0 Faz 4 (ileri analiz)
+- `measurement/radial_thickness.py`: `ring_thickness` (iletken merkezinden 360 ışın, iç kenar +1 / dış kenar −1
+  komşu tarafı, eğrilik düzeltmesi, telli iletkende üst %40 zarf çemberi, MAD aykırı ışın, <%50 ışın → ThicknessError);
+  t_min/t_max 3 ışınlık kayan ortalamadan. `thickness_in_mm` → `uncertainty.engine.length_uncertainty`
+  (FARK uzunluğu: pim regresyonunun b'si EKLENMEZ).
+- `cross_section/conductor.py`: açısal FFT ile dış katman tel sayısı (n%6==0 → 3L(L+1)+1); DOLU iken metal alanı
+  temeli kullanılmaz (bulanık ince telli ile karışır). `CoreMeasurement.insulation/conductor_structure` dict.
+- `surface/defects.py`: kabloyu düzleştir, otokorelasyonla periyot, 5 kaydırmalı medyan model, MAD z>5 → ADAY.
+- `measurement/manual.py`: measure_polyline / measure_circle / line_profile / compare_with_auto (En).
+  `interface/manual_measure.py` modları IKI_NOKTA/COK_NOKTA/CEMBER/PROFIL, sağ tık son noktayı siler.
+- `image_processing/robust_locator.py`: takip penceresi düşük kare hızında en az 5 ölçüm için en çok 6 s'e uzar
+  (yoksa ~2 kare/s'de "kararlı" hiç oluşmuyor, üretim modu otomatik kaydı tetiklenmiyordu).
+- Sentetik üreticiler: `cross_section.synthetic.render_insulated_core`, `surface.synthetic.render_side_cable`.
+- Testler: `tests/unit/test_v21_faz4.py`, `tests/integration/test_v21_faz4_ui.py`.

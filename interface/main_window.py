@@ -488,7 +488,7 @@ class MainWindow(QMainWindow):
             m_meas.addAction(a)
         m_meas.addSeparator()
         m_meas.addAction("Kalibrasyon…", self.open_calibration)
-        m_meas.addAction("Manuel ölçüm (iki nokta)…", self.open_manual_measure)
+        m_meas.addAction("Manuel ölçüm (iki nokta, çok nokta, çember, çizgi profili)…", self.open_manual_measure)
         m_meas.addAction("Doğrulama sihirbazı (%90 hedefi, Gage R&R)…", self.open_validation)
         m_meas.addAction("SPC kontrol kartı (X̄–R, Cp/Cpk)…", self.open_spc)
         self.menu_meas = m_meas
@@ -1315,6 +1315,7 @@ class MainWindow(QMainWindow):
             d.frame_provider = lambda: self._last_frame
             d.scale_provider = lambda: self.scale
             d.validity_provider = lambda: self.calibration_validity
+            d.auto_provider = self._last_auto_measurement
             d.log.connect(self.log_event)
             d.log.connect(lambda msg: self.workspace.log("MANUEL_OLCUM", msg))
             self.manual_dialog = d
@@ -1322,6 +1323,15 @@ class MainWindow(QMainWindow):
         self.manual_dialog.show()
         self.manual_dialog.raise_()
         return self.manual_dialog
+
+    def _last_auto_measurement(self):
+        """Manuel ölçümün karşılaştırılacağı son otomatik çap (mm varsa mm, yoksa px)."""
+        r = getattr(self, "last_result", None)
+        if r is None:
+            return None
+        if r.diameter_mm is not None and r.diameter_mm.value is not None:
+            return r.diameter_mm
+        return r.diameter_px if r.diameter_px is not None and r.diameter_px.value is not None else None
 
     def activate_calibration(self, rec: CalibrationRecord) -> bool:
         """Kaydı etkinleştir: kamera uyumu denetlenir; uyumsuzsa mm üretilmez (CALIBRATION_MISMATCH)."""

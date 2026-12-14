@@ -187,3 +187,94 @@ def render_realistic_section(n_cores: int = 3, outer_d: float = 1050.0, width: i
     img += rng.normal(0, noise, img.shape)
     out = np.clip(img, 0, 255).astype(np.uint8)
     return out, SectionTruth(cx, cy, outer_d, tuple(cores), "bakir")
+
+
+@dataclass(frozen=True)
+class InsulatedCoreTruth:
+    """Tek damar: iletken (cx_c, cy_c, r_c) ve yalıtım dışı (cx, cy, r_o). Kalınlık iletken merkezinden ölçülür."""
+    cx: float
+    cy: float
+    r_outer: float
+    cx_c: float
+    cy_c: float
+    r_conductor: float
+    n_strands: int                    # 1 = dolu iletken
+    strand_d: float | None
+
+    @property
+    def offset(self) -> float:
+        return math.hypot(self.cx_c - self.cx, self.cy_c - self.cy)
+
+    @property
+    def t_min(self) -> float:
+        return self.r_outer - self.offset - self.r_conductor
+
+    @property
+    def t_max(self) -> float:
+        return self.r_outer + self.offset - self.r_conductor
+
+    @property
+    def t_mean(self) -> float:
+        """Iletken merkezinden eşit açılı ışınlarla ortalama kalınlık (sayısal)."""
+        a = np.linspace(0, 2 * math.pi, 3600, endpoint=False)
+        dx, dy = self.cx_c - self.cx, self.cy_c - self.cy
+        b = np.cos(a) * dx + np.sin(a) * dy
+        d = -b + np.sqrt(b * b - (dx * dx + dy * dy - self.r_outer ** 2))
+        return float(np.mean(d) - self.r_conductor)
+
+
+def _strand_layout(n_layers: int, d: float) -> list[tuple[float, float]]:
+    """Konsantrik telli iletken (1 + 6 + 12 + …) tel merkezleri, tel çapı d."""
+    pts = [(0.0, 0.0)]
+    for k in range(1, n_layers + 1):
+        n = 6 * k
+        for i in range(n):
+            a = 2 * math.pi * i / n + (0.0 if k % 2 else math.pi / n)
+            pts.append((k * d * math.cos(a), k * d * math.sin(a)))
+    return pts
+
+
+def render_insulated_core(r_outer: float = 120.0, r_conductor: float = 70.0, offset=(0.0, 0.0),
+                          size=(480, 400), blur_sigma: float = 2.0, noise: float = 2.0, strand_layers: int = 0,
+                          insulation=(170, 90, 30), conductor=(60, 130, 200), background=(215, 215, 215),
+                          gap=(30, 50, 80), seed: int = 0) -> tuple[np.ndarray, InsulatedCoreTruth]:
+    """Tek yalıtımlı damar kesiti (renkli yalıtım, bakır iletken, açık zemin). ``offset``: iletken merkezinin
+    yalıtım merkezine göre kayması (px). ``strand_layers`` > 0: 1+6+12… telli iletken (tel arası koyu boşluk).
+    Kenarlar 4× süper örnekleme + Gauss bulanıklık (σ). SENTETİKTİR."""
+    rng = np.random.default_rng(seed)
+    ss = 4
+    w, h = size
+    W, H = w * ss, h * ss
+    img = np.empty((H, W, 3), np.float32)
+    img[:] = background
+    cx, cy = w / 2.0, h / 2.0
+    ccx, ccy = cx + offset[0], cy + offset[1]
+
+    def P(x, y):
+        return (int(round((x + 0.5) * ss - 0.5)), int(round((y + 0.5) * ss - 0.5)))
+
+    sh = 8
+    sc = 1 << sh
+
+    def circle(c, r, color):
+        x, y = (c[0] + 0.5) * ss - 0.5, (c[1] + 0.5) * ss - 0.5
+        cv2.circle(img, (int(round(x * sc)), int(round(y * sc))), int(round(r * ss * sc)), color, -1, cv2.LINE_AA, sh)
+
+    circle((cx, cy), r_outer, insulation)
+    n_str, sd = 1, None
+    if strand_layers > 0:
+        sd = 2 * r_conductor / (2 * strand_layers + 1)
+        circle((ccx, ccy), r_conductor, gap)
+        lay = _strand_layout(strand_layers, sd)
+        for (px, py) in lay:
+            circle((ccx + px, ccy + py), sd / 2 * 0.98, conductor)
+        n_str = len(lay)
+    else:
+        circle((ccx, ccy), r_conductor, conductor)
+    if blur_sigma > 0:
+        img = cv2.GaussianBlur(img, (0, 0), blur_sigma * ss)
+    img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+    img += rng.normal(0, noise, img.shape).astype(np.float32)
+    out = np.clip(img, 0, 255).astype(np.uint8)
+    del P
+    return out, InsulatedCoreTruth(cx, cy, r_outer, ccx, ccy, r_conductor, n_str, sd)

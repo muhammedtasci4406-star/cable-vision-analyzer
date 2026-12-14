@@ -92,6 +92,18 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.21 (CVA 1.0 Faz 4 — ileri analiz)
+
+Uç kesit analizi her damar için **yalıtım kalınlığını** iletken merkezinden 360 ışınla ölçer: en ince / ortalama /
+en kalın kalınlık, en ince noktanın açısı, **eş merkezlilik** (t_min/t_max) ve merkez kayması; en ince nokta
+görüntüde kırmızı çizgiyle gösterilir. Kalibrasyon varsa değerler mm ve belirsizlikle (U, k=2) verilir. İletken
+**dolu / telli** ayrılır; düzenli (1+6+12…) telli iletkende tel sayısı ve metal alanı hesaplanır. Bulanık ince
+telli iletken dolu görünebilir; bu durumda alan hesabı yapılmaz. Analiz panelindeki **Yüzey kusur adayları**
+düğmesi yan görünüşte sargı desenini hesaba katarak olağandışı bölgeleri işaretler (kusur türü söylenmez).
+**Manuel ölçüm** penceresine çok noktalı çizgi, çember (kenara yapışan noktalarla çap) ve çizgi profili
+(kenarlar ve kenar-kenar genişlikler) modları ile son otomatik ölçümle En sayısı karşılaştırması eklendi.
+Sentetik görüntülerdeki sonuçlar `rapor/FAZ4_RAPORU_v021.md` dosyasındadır; gerçek kablo doğruluğu değildir.
+
 ### v0.20 (CVA 1.0 Faz 3 — yapay zekâ, küçültülmüş)
 
 YOLO yükseltilmedi; mevcut YOLO11n modelleri korundu. **Yapay Zekâ → Model kartları ve profil ataması…**

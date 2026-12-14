@@ -103,3 +103,16 @@ def test_nothing_found_gives_hint():
     r = LiveLocator().analyze(scene(cable=False, tex=0), ROI)
     assert r.diameter_px.value is None
     assert any("tıklayın" in w for w in r.warnings)
+
+
+def test_tracking_stable_at_low_frame_rate():
+    """v0.21: 2 kare/s'de (yavaş bilgisayar) de 5 ölçüm birikir ve kararlılık oluşur; 6 s'den eski ölçüm atılır."""
+    t = [0.0]
+    loc = LiveLocator(clock=lambda: t[0])
+    for i in range(6):
+        t[0] = i * 0.5
+        r = loc.analyze(scene(seed=i), ROI)
+    assert r.track["n"] == 5 and r.track["stable"] == 1.0
+    t[0] = 20.0
+    r = loc.analyze(scene(seed=9), ROI)
+    assert r.track["n"] == 1 and r.track["stable"] == 0.0

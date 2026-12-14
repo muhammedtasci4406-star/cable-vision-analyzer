@@ -14,6 +14,11 @@ Yöntem (Qt'siz):
    geometrik alan A = π·d²/4 ve uyumlu anma kesitleri (çok telli iletkende dolgu oranı bilinmez:
    0,70·A … 1,0·A aralığı varsayımdır).
 
+6. **Faz 4 (v0.21):** iletken yapısı (dolu / telli, tel sayısı, metal alanı — ``cross_section.conductor``)
+   ve her damarda yalıtım kalınlığı: iletken merkezinden 360 ışın, alt piksel ESF kenarları, en ince /
+   ortalama / en kalın, eş merkezlilik (``measurement.radial_thickness``). Telli iletkende kalınlık dış
+   tellerin zarfından ölçülür; alan, tel sayısı biliniyorsa n·π·d²/4 olarak verilir.
+
 Sınırlar: sektör (dilim) biçimli iletkenler ve ekranlı/zırhlı OG kesitleri bu sürümde
 desteklenmez; yalnızca yuvarlak damarlar. Sonuçlar en fazla LOW_CONFIDENCE'tır.
 """
@@ -66,6 +71,11 @@ class CoreMeasurement:
     support: float
     conductor_area_mm2: float | None = None       # geometrik, π·d²/4 (yalnızca mm ölçekte)
     compatible_sections: tuple[float, ...] = ()   # dolgu varsayımıyla uyumlu anma kesitleri
+    # Faz 4 (v0.21)
+    insulation: dict | None = None                # measurement.radial_thickness.RingThickness.as_dict()
+    conductor_structure: dict | None = None       # cross_section.conductor.ConductorStructure.as_dict()
+    metal_area_mm2: float | None = None           # telli: n·π·d_tel²/4, dolu: π·d²/4
+    area_basis: str = "ZARF_DOLGU_VARSAYIMI"      # METAL_TEL_SAYISI | DOLU | ZARF_DOLGU_VARSAYIMI
 
     def as_dict(self) -> dict[str, Any]:
         def mv(m):
@@ -74,7 +84,9 @@ class CoreMeasurement:
         return {"index": self.index, "center_px": list(self.center_px), "core_diameter": mv(self.core_diameter),
                 "conductor_diameter": mv(self.conductor_diameter), "color": self.color, "support": self.support,
                 "conductor_area_mm2": self.conductor_area_mm2,
-                "compatible_sections": list(self.compatible_sections)}
+                "compatible_sections": list(self.compatible_sections), "insulation": self.insulation,
+                "conductor_structure": self.conductor_structure, "metal_area_mm2": self.metal_area_mm2,
+                "area_basis": self.area_basis}
 
 
 @dataclass(frozen=True)
@@ -120,11 +132,33 @@ class CrossSectionResult:
             if cd.method == ESTIMATED_CORE_METHOD:
                 t += " (TAHMİNİ: komşu damar uzaklığından)"
             t += f", iletken Ø {kd.value:.2f} {kd.unit}" if kd.value is not None else ", iletken Ø görünmüyor"
-            if c.conductor_area_mm2 is not None:
+            cs = c.conductor_structure
+            if cs is not None:
+                t += f", iletken {cs['kind_tr']}"
+                if cs.get("n_strands") and cs["kind"] == "TELLI":
+                    t += f" ({cs['n_strands']} tel)"
+            if c.metal_area_mm2 is not None and c.area_basis != "ZARF_DOLGU_VARSAYIMI":
+                t += f", metal kesit {c.metal_area_mm2:.2f} mm²"
+                if c.compatible_sections:
+                    t += " (uyumlu anma kesitleri: " + ", ".join(f"{s:g}" for s in c.compatible_sections) + ")"
+            elif c.conductor_area_mm2 is not None:
                 t += f", geometrik alan {c.conductor_area_mm2:.1f} mm²"
                 if c.compatible_sections:
                     t += " (uyumlu anma kesitleri: " + ", ".join(f"{s:g}" for s in c.compatible_sections) + ")"
             lines.append(t)
+            ins = c.insulation
+            if ins is not None:
+                mmd = ins.get("mm") or {}
+                if mmd.get("t_min_mm") is not None:
+                    u = mmd.get("t_min_U_mm")
+                    lines.append(f"   Yalıtım kalınlığı: en ince {mmd['t_min_mm']:.3f} mm"
+                                 + (f" (± {u:.3f}, k=2)" if u is not None else "")
+                                 + f", ortalama {mmd['t_mean_mm']:.3f}, en kalın {mmd['t_max_mm']:.3f} mm; "
+                                 f"eş merkezlilik %{ins['concentricity'] * 100:.0f}")
+                else:
+                    lines.append(f"   Yalıtım kalınlığı: en ince {ins['t_min_px']:.2f} px, ortalama "
+                                 f"{ins['t_mean_px']:.2f}, en kalın {ins['t_max_px']:.2f} px; eş merkezlilik "
+                                 f"%{ins['concentricity'] * 100:.0f} (ölçek yok)")
         if self.catalog_matches:
             top = [m for m in self.catalog_matches if m.core_count_ok][:5]
             if top:
@@ -249,7 +283,8 @@ def _expand(grad, o: RoundObject, lo: float, hi: float, limit_r: float | None = 
 
 
 def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, scale_id: str | None = None,
-                          catalog=None, expected_cores: int | None = None, scale=None) -> CrossSectionResult:
+                          catalog=None, expected_cores: int | None = None, scale=None,
+                          insulation: bool = True) -> CrossSectionResult:
     """``image`` BGR (renk için) veya gri. ``catalog``: ``catalog.cable_catalog.Catalog`` (isteğe bağlı).
 
     ``scale``: ``ScaleCalibration`` (v0.15). Verilirse ``mm_per_px``/``scale_id`` ondan alınır ve çaplar
@@ -322,10 +357,12 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
                 ox, oy, r = ref.cx, ref.cy, ref.r
                 core_u = ref.u_diameter if ref.u_diameter is not None else core_u
                 core_method = METHOD_V2
+        ccx, ccy = ox, oy
         if cond_r is not None and 0.3 < cond_r / r < 0.95:
             ref = _refine_circle(gray_f, ox, oy, cond_r)
             if ref is not None and math.hypot(ref.cx - ox, ref.cy - oy) < 0.5 * r:
                 cond_r = ref.r
+                ccx, ccy = ref.cx, ref.cy
                 cond_u = ref.u_diameter if ref.u_diameter is not None else cond_u
                 cond_method = METHOD_V2
         kd_px = 2 * cond_r if cond_r is not None and 0.3 < cond_r / r < 0.95 else None
@@ -340,8 +377,17 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
         if kd.unit == UNIT_MM and kd.value is not None:
             area = math.pi * kd.value ** 2 / 4
             secs = tuple(s for s in NOMINAL_SECTIONS if FILL_RANGE[0] * area <= s <= FILL_RANGE[1] * area)
+        ins_d = cs_d = metal = None
+        basis = "ZARF_DOLGU_VARSAYIMI"
+        if insulation and kd_px is not None:
+            ins_d, cs_d, metal, secs2, basis, notes4 = _faz4_core(bgr, gray_f, (ccx, ccy, kd_px / 2),
+                                                                   None if fc.estimated else (ox, oy, r),
+                                                                   scale, mm_per_px, scale_id, i)
+            warnings.extend(notes4)
+            if basis != "ZARF_DOLGU_VARSAYIMI":
+                secs = secs2
         cores.append(CoreMeasurement(i, (float(ox), float(oy)), core_mv, kd, col, float(fc.support), area,
-                                     secs or ()))
+                                     secs or (), ins_d, cs_d, metal, basis))
     n = len(cores) if cores else None
     if n is None:
         warnings.append("Kılıfın içinde damar bulunamadı (tek damarlı/dolu kesit, odak veya ışık sorunu olabilir)")
@@ -360,6 +406,51 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
                 outer_center_px=(float(cx), float(cy)), outer_diameter=od, outer_diameter_px=float(D), n_cores=n,
                 cores=tuple(cores), catalog_matches=matches,
                 core_count_status=MeasurementStatus.LOW_CONFIDENCE if n else MeasurementStatus.NOT_VISIBLE)
+
+
+def _scale_for(scale, mm_per_px, scale_id):
+    if scale is not None:
+        return scale
+    if mm_per_px is None:
+        return None
+    from calibration.scale_model import ScaleCalibration, ShapeKind
+
+    return ScaleCalibration(mm_per_px, scale_id or "HIZLI", ShapeKind.ROUND)
+
+
+def _faz4_core(bgr, gray_f, conductor, core, scale, mm_per_px, scale_id, index):
+    """İletken yapısı + yalıtım kalınlığı (Faz 4). Dönüş: (yalıtım, yapı, metal alan mm², kesitler, temel, notlar)."""
+    from cross_section.conductor import analyze_conductor, structure_in_mm
+    from measurement.radial_thickness import ThicknessError, ring_thickness, thickness_in_mm
+
+    notes: list[str] = []
+    sc = _scale_for(scale, mm_per_px, scale_id)
+    cx, cy, rc = conductor
+    k_mm = None
+    if sc is not None:
+        k_mm, _n = sc.local_scale((cx, cy)) if sc.regression is None else (sc.mm_per_px, [])
+    cs = analyze_conductor(bgr, cx, cy, rc)
+    cs = structure_in_mm(cs, k_mm, NOMINAL_SECTIONS)
+    metal = secs = None
+    basis = "ZARF_DOLGU_VARSAYIMI"
+    # Yalnız tel sayısı çözülmüş konsantrik iletkende metal alanı kesine yakındır. "DOLU" kararı bulanık bir
+    # ince telli iletkende de çıkabilir (tel deseni görülmez): orada eski zarf + dolgu varsayımı (0,70–1,0) kalır.
+    if cs.kind == "TELLI" and cs.metal_area_px2 is not None and k_mm is not None:
+        metal = cs.mm["metal_area_mm2"]
+        secs = tuple(cs.mm["compatible_sections"])
+        basis = "METAL_TEL_SAYISI"
+    ins = None
+    if core is None:
+        notes.append(f"Damar {index}: yalıtım dış sınırı görülmedi (TAHMİNİ damar); yalıtım kalınlığı ölçülmedi")
+    else:
+        try:
+            rt = ring_thickness(gray_f, (cx, cy, rc), core,
+                                inner_envelope=True if cs.kind in ("TELLI", "TELLI_DUZENSIZ") else None)
+            rt = thickness_in_mm(rt, sc)
+            ins = rt.as_dict()
+        except ThicknessError as exc:
+            notes.append(f"Damar {index}: yalıtım kalınlığı ölçülemedi ({exc})")
+    return ins, cs.as_dict(), metal, secs, basis, notes
 
 
 def _catalog_matches(catalog, n, od: MeasuredValue, cores) -> tuple[CatalogSectionMatch, ...]:
@@ -403,6 +494,14 @@ def draw_cross_section_overlay(image: np.ndarray, res: CrossSectionResult) -> np
         if c.conductor_diameter.value is not None:
             kp = rp * c.conductor_diameter.value / c.core_diameter.value
             cv2.circle(out, (int(x), int(y)), int(kp), (255, 140, 40), t, cv2.LINE_AA)
+        ins = c.insulation
+        if ins is not None:          # Faz 4: en ince yalıtım noktası (iletken merkezinden ışın)
+            (ix, iy), a = ins["center_px"], math.radians(ins["t_min_angle_deg"])
+            r_in = ins["inner_fit"][2]
+            p0 = (ix + r_in * math.cos(a), iy + r_in * math.sin(a))
+            p1 = (ix + (r_in + ins["t_min_px"]) * math.cos(a), iy + (r_in + ins["t_min_px"]) * math.sin(a))
+            cv2.line(out, (int(round(p0[0])), int(round(p0[1]))), (int(round(p1[0])), int(round(p1[1]))),
+                     (0, 0, 255), 2 * t, cv2.LINE_AA)
         cv2.putText(out, str(c.index), (int(x) - 6 * t, int(y) + 6 * t), cv2.FONT_HERSHEY_SIMPLEX, 0.7 * t,
                     (255, 255, 255), 2 * t, cv2.LINE_AA)
     if res.n_cores:

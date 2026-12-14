@@ -93,3 +93,50 @@ def diameter_uncertainty(d_px: float, u_px: float | None, scale, view: str,
     if not math.isfinite(value):
         raise ValueError("Ölçek dönüşümü sonlu değer vermedi")
     return DiameterUncertainty(value, b, tuple(notes))
+
+
+@dataclass(frozen=True)
+class LengthUncertainty(DiameterUncertainty):
+    """Fark büyüklüğü (kalınlık, merkez kayması, iki nokta) için mm sonucu; ``k_mm`` kullanılan yerel ölçek."""
+
+    k_mm: float = 0.0
+
+
+def length_uncertainty(L_px: float, u_px: float | None, scale, at: tuple[float, float] | None = None,
+                       direction: tuple[float, float] | None = None) -> LengthUncertainty:
+    """Bir FARK uzunluğunu (ör. yalıtım kalınlığı = dış kenar − iç kenar) mm'ye çevirir.
+
+    Çaptan farkı: pim regresyonunun sabit terimi b eklenmez (b, aynı yönlü iki dış kenarın yanlılığıdır; iç ve
+    dış kenar farkında aynı şekilde oluşmaz). Ölçek bileşeni yalnız eğimin belirsizliğidir: L·u_a. Düzlem
+    kalibrasyonunda yerel ölçek ve homografi artığı (iki nokta) kullanılır. Kenar yanlılığının bu farka etkisi
+    bilinmez ve notta yazılır. Konum tekrarlanabilirliği bir katman kalınlığına uygulanmaz.
+    """
+    extras = dict(scale.extras or {})
+    b = UncertaintyBudget(k=COVERAGE_K)
+    notes: list[str] = []
+    if scale.regression is not None:
+        reg = PinRegression.from_dict(scale.regression)
+        k_mm = reg.a
+        b.set("olcek", abs(L_px) * math.sqrt(max(reg.cov[0][0], 0.0)))
+    elif scale.plane is not None:
+        k_mm, extra = scale.local_scale(at, direction)
+        notes += extra
+        b.set("olcek", math.sqrt(2.0) * scale.plane_calibration().rms_mm)
+    else:
+        k_mm = scale.mm_per_px
+        b.set("olcek", None)
+        notes.append("Ölçek belirsizliği bilinmiyor (hızlı tek nokta ölçek)")
+    value = L_px * k_mm
+    b.set("kenar", None if u_px is None else abs(u_px) * k_mm)
+    rms_px = extras.get("intrinsics_rms_px")
+    if rms_px is not None:
+        b.set("mercek", float(rms_px) * k_mm)
+    elif scale.is_validated:
+        b.set("mercek", None)
+    notes.append("Fark ölçümü: iç ve dış kenarın bulucu yanlılığı farklı olabilir (gerçek numuneyle doğrulanmadı)")
+    if b.missing:
+        names = {"olcek": "ölçek", "kenar": "kenar", "mercek": "mercek bozulması"}
+        notes.append("Belirsizlik bütçesi eksik (hesaplanmadı): " + ", ".join(names.get(m, m) for m in b.missing))
+    if not math.isfinite(value):
+        raise ValueError("Ölçek dönüşümü sonlu değer vermedi")
+    return LengthUncertainty(value, b, tuple(notes), k_mm)

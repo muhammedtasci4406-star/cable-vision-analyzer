@@ -148,7 +148,11 @@ EN: dict[str, str] = {
     "En iyi katalog": "Best catalog match", "Dış Ø (px)": "Outer Ø (px)", "Dış Ø (mm)": "Outer Ø (mm)",
     "No": "No", "Sayfa": "Page", "Kesit / yuvarlak": "Section / round", "Yan görünüş": "Side view",
     "Uç kesit analizi": "Cross-section analysis", "Kılıf baskısı (OCR)": "Jacket print (OCR)",
-    "Sargı analizi": "Winding analysis",
+    "Sargı analizi": "Winding analysis", "Dış yüzey kusur adayları": "Outer surface defect candidates",
+    "Yüzey kusur adaylarını bul (yakalanan kare)": "Find surface defect candidates (captured frame)",
+    "Dış Yüzey: Kusur Adayları (yan görünüş)": "Outer surface: defect candidates (side view)",
+    "Manuel ölçüm (iki nokta, çok nokta, çember, çizgi profili)…":
+        "Manual measurement (two points, polyline, circle, line profile)…",
     "Doğrulanmamış sistem: mm değerleri TAHMİNİ": "Unvalidated system: mm values are ESTIMATED",
     "Hazırlayan / Ölçen": "Prepared / measured by", "Onaylayan": "Approved by", "İmza": "Signature",
     "Tarih": "Date", "Kalibrasyon sertifikası": "Calibration certificate", "İmza / tarih:": "Signature / date:",

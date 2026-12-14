@@ -53,6 +53,8 @@ AGREE_ABS_PX = 3.0
 BG_MIN_DIFF = 18.0            # gri düzey; altındaki farklar gürültü/ışık oynamasıdır
 COLOR_MIN_DE = 12.0           # Lab ΔE
 TRACK_WINDOW_S = 2.0
+TRACK_MIN_N = 5               # kararlılık için gereken ölçüm sayısı
+TRACK_MAX_S = 6.0             # yavaş bilgisayarda pencere en çok bu kadar uzar
 
 
 def _fill_holes(binary: np.ndarray) -> np.ndarray:
@@ -247,7 +249,10 @@ class LiveLocator:
             return replace(base, warnings=tuple(dict.fromkeys(msgs + notes + [hint])), candidates=cands, seed=seed,
                            roi=roi, processing_ms=(time.perf_counter() - t0) * 1000)
         now = self.clock()
-        while self._track and now - self._track[0][0] > TRACK_WINDOW_S:
+        # Son 2 s tutulur; kare hızı düşükse (ör. 2 kare/s) kararlılık için en az TRACK_MIN_N ölçüm kalacak şekilde
+        # pencere en çok TRACK_MAX_S'e uzar (aksi hâlde yavaş bilgisayarda "kararlı" hiç oluşmaz).
+        while self._track and (now - self._track[0][0] > TRACK_MAX_S or
+                               (now - self._track[0][0] > TRACK_WINDOW_S and len(self._track) >= TRACK_MIN_N)):
             self._track.popleft()
         track_med = None
         if len(self._track) >= 3:
@@ -299,7 +304,7 @@ class LiveLocator:
         med = float(np.median(same))
         std = float(np.std(same, ddof=1)) if len(same) > 1 else 0.0
         track = {"n": float(len(same)), "median_px": med, "std_px": std,
-                 "stable": float(len(same) >= 5 and std <= max(0.5, 0.01 * med))}
+                 "stable": float(len(same) >= TRACK_MIN_N and std <= max(0.5, 0.01 * med))}
         return replace(r, status=status, warnings=tuple(dict.fromkeys(warnings)), method=chosen,
                        votes=tuple(sorted(group, key=PRECISION_ORDER.index)), candidates=cands, seed=seed,
                        track=track, processing_ms=(time.perf_counter() - t0) * 1000)
