@@ -51,6 +51,10 @@ class CameraWorker(QObject):
     error = pyqtSignal(str, str)                # kod, Türkçe mesaj
     disconnected = pyqtSignal(str)              # Türkçe mesaj
     fps_updated = pyqtSignal(float)             # ölçülen okuma hızı
+    # CVA 1.0 Faz 1: otomatik yeniden bağlanma
+    reconnecting = pyqtSignal(int, int, float)  # deneme no, en çok deneme, bekleme (s)
+    reconnected = pyqtSignal(object)            # CameraInfo
+    reconnect_failed = pyqtSignal(str)          # Türkçe mesaj
 
     def __init__(
         self,
@@ -81,6 +85,11 @@ class CameraWorker(QObject):
         # kare ortalama
         self._avg_n = 1
         self._recent: deque = deque(maxlen=1)
+        # yeniden bağlanma: son açılış parametreleri + kullanıcının başarıyla uyguladığı ayarlar
+        self._last_open: tuple[int, str, int, int] | None = None
+        self._applied_props: dict[str, float] = {}
+        self._reconnect_timer: QTimer | None = None
+        self._reconnect_attempt = 0
 
     # --- iş parçacığı içinde çalışan slotlar ------------------------------
 
@@ -91,6 +100,9 @@ class CameraWorker(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(self._grab_interval_ms)
         self._timer.timeout.connect(self._grab)
+        self._reconnect_timer = QTimer(self)
+        self._reconnect_timer.setSingleShot(True)
+        self._reconnect_timer.timeout.connect(self._try_reconnect)
         log.debug("CameraWorker başlatıldı (iş parçacığı: %s)", threading.current_thread().name)
 
     @pyqtSlot()
@@ -108,6 +120,10 @@ class CameraWorker(QObject):
     def open_camera(self, index: int, backend: str, width: int, height: int) -> None:
         assert self._manager is not None and self._timer is not None
         self._timer.stop()
+        self._cancel_reconnect()
+        if self._last_open is None or self._last_open[:2] != (index, backend):
+            self._applied_props = {}          # başka kamera: önceki ayarlar taşınmaz
+        self._last_open = (index, backend, width, height)
         try:
             # 0 → config tercihi, -1 → çözünürlük ayarı gönderme
             info = self._manager.open(index, backend, width or None, height or None)
@@ -131,6 +147,8 @@ class CameraWorker(QObject):
     def close_camera(self) -> None:
         if self._timer is not None:
             self._timer.stop()
+        self._cancel_reconnect()
+        self._last_open = None               # kullanıcı kapattı: kendiliğinden yeniden açma yok
         was_open = self._manager is not None and self._manager.is_open
         if self._manager is not None:
             self._manager.close()
@@ -215,7 +233,81 @@ class CameraWorker(QObject):
         except CvaError as exc:
             self.error.emit(exc.code, exc.message_tr)
             return
+        if getattr(result, "applied", False):
+            self._applied_props[key] = float(value)
         self.property_set.emit(result)
+
+    # --- yeniden bağlanma -------------------------------------------------
+
+    def _cancel_reconnect(self) -> None:
+        if self._reconnect_timer is not None:
+            self._reconnect_timer.stop()
+        self._reconnect_attempt = 0
+
+    @property
+    def reconnecting_active(self) -> bool:
+        return self._reconnect_timer is not None and self._reconnect_timer.isActive()
+
+    def _schedule_reconnect(self) -> None:
+        cfg = self._config
+        if (not cfg.auto_reconnect or self._last_open is None or self._reconnect_timer is None
+                or not cfg.reconnect_delays_s):
+            return
+        if self._reconnect_attempt >= max(1, cfg.reconnect_max_attempts):
+            n = self._reconnect_attempt
+            self._reconnect_attempt = 0
+            msg = (f"Kamera {n} denemede yeniden bağlanamadı. Kabloyu kontrol edip "
+                   "'Kamerayı Aç' ile elle açın.")
+            log.warning(msg)
+            self.reconnect_failed.emit(msg)
+            return
+        delays = cfg.reconnect_delays_s
+        delay = float(delays[min(self._reconnect_attempt, len(delays) - 1)])
+        self._reconnect_attempt += 1
+        self.reconnecting.emit(self._reconnect_attempt, cfg.reconnect_max_attempts, delay)
+        self._reconnect_timer.start(int(delay * 1000))
+
+    @pyqtSlot()
+    def _try_reconnect(self) -> None:
+        assert self._manager is not None and self._timer is not None
+        if self._last_open is None:
+            return
+        index, backend, width, height = self._last_open
+        try:
+            info = self._manager.open(index, backend, width or None, height or None)
+        except Exception as exc:  # her türlü açılış hatası: bir sonraki denemeye geç
+            log.info("Yeniden bağlanma denemesi %d başarısız: %s", self._reconnect_attempt, exc)
+            self._schedule_reconnect()
+            return
+        not_restored = []
+        for key, value in self._applied_props.items():
+            try:
+                res = self._manager.set_property(key, value)
+                if not getattr(res, "applied", False):
+                    not_restored.append(key)
+            except Exception as exc:
+                log.warning("Ayar geri yüklenemedi (%s): %s", key, exc)
+                not_restored.append(key)
+        try:
+            props = self._manager.read_properties()
+        except Exception as exc:
+            log.warning("Yeniden bağlanınca özellikler okunamadı: %s", exc)
+            self._manager.close()
+            self._schedule_reconnect()
+            return
+        attempts = self._reconnect_attempt
+        self._reconnect_attempt = 0
+        self._latest_frame = None
+        self._preview_free.set()
+        self._fps_window_start = time.monotonic()
+        self._fps_window_frames = 0
+        log.info("Kamera %d. denemede yeniden bağlandı: %s", attempts, info.camera_id)
+        if not_restored:
+            self.error.emit("CAMERA_SETTINGS_NOT_RESTORED",
+                            "Yeniden bağlanınca şu ayarlar geri yüklenemedi: " + ", ".join(not_restored))
+        self.opened.emit(info, props)
+        self.reconnected.emit(info)
+        self._timer.start()
 
     @pyqtSlot(int)
     def set_frame_average(self, n: int) -> None:
@@ -247,6 +339,7 @@ class CameraWorker(QObject):
             self._latest_frame = None
             log.warning("Kamera bağlantısı kesildi: %s", exc)
             self.disconnected.emit(exc.message_tr)
+            self._schedule_reconnect()
             return
         except Exception as exc:
             assert self._timer is not None
@@ -333,6 +426,10 @@ class CameraController(QObject):
     error = pyqtSignal(str, str)
     disconnected = pyqtSignal(str)
     fps_updated = pyqtSignal(float)
+    analysis_rate = pyqtSignal(float, float)    # canlı analiz hızı (1/s), son analiz süresi (ms)
+    reconnecting = pyqtSignal(int, int, float)
+    reconnected = pyqtSignal(object)
+    reconnect_failed = pyqtSignal(str)
     analysis_ready = pyqtSignal(object)
     quality_ready = pyqtSignal(object)
     ai_status = pyqtSignal(bool, str)
@@ -397,6 +494,10 @@ class CameraController(QObject):
         self._worker.error.connect(self.error)
         self._worker.disconnected.connect(self.disconnected)
         self._worker.fps_updated.connect(self.fps_updated)
+        self._worker.reconnecting.connect(self.reconnecting)
+        self._worker.reconnected.connect(self.reconnected)
+        self._worker.reconnect_failed.connect(self.reconnect_failed)
+        an.rate_updated.connect(self.analysis_rate)
         an.analysis_ready.connect(self.analysis_ready)
         an.quality_ready.connect(self.quality_ready)
         self._running = False

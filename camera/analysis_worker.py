@@ -36,6 +36,8 @@ class AnalysisWorker(QObject):
     ai_status = pyqtSignal(bool, str)
     error = pyqtSignal(str, str)
     background_status = pyqtSignal(bool, str)   # zemin öğrenildi mi, Türkçe açıklama
+    # CVA 1.0 Faz 1: canlı analiz (AI dahil) hızı kamera okuma hızından AYRI raporlanır: (analiz/s, son süre ms)
+    rate_updated = pyqtSignal(float, float)
     _process = pyqtSignal(object, float, bool, bool)   # kare, zaman, canlı analiz?, kalite?
 
     def __init__(self) -> None:
@@ -49,6 +51,8 @@ class AnalysisWorker(QObject):
         self.quality_interval_s = 0.5
         self.last_result = None
         self.last_processing_ms: float | None = None
+        self._rate_window_start: float | None = None
+        self._rate_window_count = 0
         self._last_analysis_time = -1e9
         self._last_quality_time = -1e9
         self._tracker = RoundTracker(rescan_interval_s=2.0)
@@ -128,17 +132,31 @@ class AnalysisWorker(QObject):
                     self.live_enabled = False
                     return
                 self.last_processing_ms = (time.perf_counter() - t0) * 1000.0
+                self._count_rate()
                 if self.live_enabled:          # bu arada kapatıldıysa sonucu gönderme
                     self.last_result = result
                     self.analysis_ready.emit(result)
         finally:
             self._busy.clear()
 
+    def _count_rate(self) -> None:
+        now = time.monotonic()
+        if self._rate_window_start is None:
+            self._rate_window_start, self._rate_window_count = now, 0
+        self._rate_window_count += 1
+        elapsed = now - self._rate_window_start
+        if elapsed >= 1.0:
+            self.rate_updated.emit(self._rate_window_count / elapsed, float(self.last_processing_ms or 0.0))
+            self._rate_window_start, self._rate_window_count = now, 0
+
     @pyqtSlot(bool)
     def set_live_analysis(self, enabled: bool) -> None:
         self.live_enabled = bool(enabled)
         self.last_result = None
         self._tracker.reset()
+        self._rate_window_start, self._rate_window_count = None, 0
+        if not self.live_enabled:
+            self.rate_updated.emit(0.0, 0.0)
 
     @pyqtSlot()
     def rescan_now(self) -> None:

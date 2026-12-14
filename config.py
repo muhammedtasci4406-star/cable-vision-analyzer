@@ -62,6 +62,11 @@ class CameraConfig:
     disconnect_fail_threshold: int = 15
     # Kare gelmeden bu süre (s) geçerse bağlantı kopmuş kabul edilir
     disconnect_timeout_s: float = 3.0
+    # CVA 1.0 Faz 1: bağlantı koparsa aynı kamera aynı ayarlarla kendiliğinden yeniden açılır.
+    # Bekleme süreleri sırayla kullanılır, sonuncusu tekrarlanır. Kullanıcı kamerayı kapatırsa denemeler durur.
+    auto_reconnect: bool = True
+    reconnect_delays_s: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0)
+    reconnect_max_attempts: int = 15
     # Önizleme için GUI'ye gönderilecek en yüksek kare hızı
     preview_max_fps: float = 30.0
     # Desteklenen çözünürlüklerin tespiti için denenen adaylar

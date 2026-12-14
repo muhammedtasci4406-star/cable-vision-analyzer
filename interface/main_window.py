@@ -53,6 +53,8 @@ from PyQt5.QtWidgets import (
 
 from camera.camera_manager import SUPPORT_TEXT_TR, CameraInfo, CameraProperties, PropertySupport
 from camera.camera_worker import CameraController
+from camera.profiles import CameraProfile, ProfileError, ProfileStore, properties_from_readings
+from interface.camera_settings import CameraSettingsBox
 from config import SOFTWARE_NAME, SOFTWARE_VERSION, AppConfig
 from core.errors import ImageSaveError
 from core.image_io import save_png
@@ -152,6 +154,10 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # katalog olmadan da kamera çalışmalı
             log.error("Katalog veritabanı açılamadı: %s", exc)
         self.notifications = NotificationCenter(config.paths.notifications_db_path())
+        # CVA 1.0 Faz 1: kamera profilleri, dondurma, profil uygulama bekleyen ayarlar
+        self.camera_profiles = ProfileStore(Path(config.paths.results_dir) / "kamera_profilleri.json")
+        self._pending_profile: CameraProfile | None = None
+        self.frozen = False
         self.workspace = ProjectDB(config.paths.workspace_db_path())
 
         self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Mühendislik Çalışma Alanı")
@@ -179,6 +185,10 @@ class MainWindow(QMainWindow):
         self.close_button = QPushButton("Kamerayı Kapat")
         self.capture_button = QPushButton("Görüntü Yakala")
         self.save_button = QPushButton("PNG Kaydet")
+        self.freeze_button = QPushButton("Görüntüyü Dondur")
+        self.freeze_button.setCheckable(True)
+        self.freeze_button.setToolTip("Canlı önizlemeyi dondurur ve o anki kareyi tam çözünürlükte yakalar "
+                                      "(kamera okumaya devam eder). Dondurulan kare 'PNG Kaydet' ile kaydedilebilir.")
         self.folder_button = QPushButton("Kayıt Klasörü…")
         self.refresh_props_button = QPushButton("Özellikleri Yenile")
         self.probe_res_button = QPushButton("Çözünürlükleri Tespit Et")
@@ -198,8 +208,11 @@ class MainWindow(QMainWindow):
         v = QGridLayout(cap_box)
         v.addWidget(self.capture_button, 0, 0)
         v.addWidget(self.save_button, 0, 1)
-        v.addWidget(self.folder_button, 1, 0, 1, 2)
-        v.addWidget(self.folder_label, 2, 0, 1, 2)
+        v.addWidget(self.freeze_button, 1, 0, 1, 2)
+        v.addWidget(self.folder_button, 2, 0, 1, 2)
+        v.addWidget(self.folder_label, 3, 0, 1, 2)
+
+        self.camera_settings = CameraSettingsBox()
 
         props_box = QGroupBox("Kamera Özellikleri")
         pv = QVBoxLayout(props_box)
@@ -220,6 +233,7 @@ class MainWindow(QMainWindow):
         lv = QVBoxLayout(tab)
         lv.addWidget(cam_box)
         lv.addWidget(cap_box)
+        lv.addWidget(self.camera_settings)
         lv.addWidget(props_box, 1)
         return tab
 
@@ -315,12 +329,14 @@ class MainWindow(QMainWindow):
         self.undistort_status = QLabel("Mercek düzeltmesi: yok")
         self.ai_status_label = QLabel("AI: —")
         self.fps_label = QLabel("FPS: —")
+        self.analysis_rate_label = QLabel("Analiz: —")
+        self.analysis_rate_label.setToolTip("Canlı analiz (klasik + AI aday önerisi) hızı; kamera okuma hızından ayrıdır.")
         self.size_label = QLabel("Kare: —")
         self.quality_status = QLabel("Kalite: —")
         self.user_status = QLabel("Kullanıcı: —")
         self.statusBar().addWidget(self.state_label, 1)
         for w in (self.user_status, self.sample_status, self.scale_status, self.undistort_status, self.ai_status_label, self.quality_status, self.size_label,
-                  self.fps_label):
+                  self.fps_label, self.analysis_rate_label):
             self.statusBar().addPermanentWidget(w)
 
         self._update_folder_label()
@@ -344,6 +360,12 @@ class MainWindow(QMainWindow):
         self.folder_button.clicked.connect(self.on_choose_folder)
         self.refresh_props_button.clicked.connect(lambda: self.controller.request_properties(False))
         self.probe_res_button.clicked.connect(self.on_probe_resolutions)
+        self.freeze_button.toggled.connect(self.on_freeze_toggled)
+        self.camera_settings.set_requested.connect(self.controller.set_property)
+        self.camera_settings.profile_save_requested.connect(self.on_save_profile)
+        self.camera_settings.profile_apply_requested.connect(self.apply_camera_profile)
+        self.camera_settings.profile_delete_requested.connect(self.delete_camera_profile)
+        self._reload_profiles()
 
     def _dock(self, title: str, name: str, widget: QWidget) -> QDockWidget:
         d = QDockWidget(title, self)
@@ -1365,6 +1387,11 @@ class MainWindow(QMainWindow):
         self.clear_seed_button.clicked.connect(lambda: self.on_live_clicked(0.0, 0.0, 2))
         c.quality_ready.connect(self.on_quality)
         c.fps_updated.connect(lambda fps: self.fps_label.setText(f"Okuma hızı: {fps:.1f} FPS"))
+        c.analysis_rate.connect(self.on_analysis_rate)
+        c.property_set.connect(self.on_property_set)
+        c.reconnecting.connect(self.on_reconnecting)
+        c.reconnected.connect(self.on_reconnected)
+        c.reconnect_failed.connect(self.on_reconnect_failed)
         self.ai_check.toggled.connect(c.set_ai_enabled)
         c.ai_status.connect(self.on_ai_status)
         self.on_ai_status(c.ai_available, c.ai_message)
@@ -1384,6 +1411,10 @@ class MainWindow(QMainWindow):
         self.capture_button.setEnabled(is_open)
         self.refresh_props_button.setEnabled(is_open)
         self.probe_res_button.setEnabled(is_open)
+        self.freeze_button.setEnabled(is_open)
+        if not is_open and self.freeze_button.isChecked():
+            self.freeze_button.setChecked(False)
+        self.camera_settings.set_camera_open(is_open)
         self.save_button.setEnabled(self.captured_frame is not None and not busy)
         if hasattr(self, "act_scan"):
             self.act_scan.setEnabled(self.scan_button.isEnabled())
@@ -1441,6 +1472,10 @@ class MainWindow(QMainWindow):
 
     def on_close(self) -> None:
         self.controller.close_camera()
+        if self.state == UiState.DISCONNECTED:       # yeniden bağlanma denemeleri durduruldu
+            self._hide_banner()
+            self._set_state(UiState.IDLE)
+            self.log_event("Yeniden bağlanma durduruldu.")
 
     def on_capture(self) -> None:
         self.controller.capture()
@@ -1513,6 +1548,15 @@ class MainWindow(QMainWindow):
         for w in props.warnings:
             self.log_event(f"Uyarı: {w}")
         self.on_properties(props)
+        prof, self._pending_profile = self._pending_profile, None
+        if prof is not None:
+            if (info.index, info.backend) != (prof.camera_index, prof.backend):
+                self.log_event(f"Profil '{prof.name}' başka kamera için; ayarları uygulanmadı.")
+            else:
+                for key, value in prof.properties.items():
+                    self.controller.set_property(key, value)
+                self.log_event(f"Profil '{prof.name}': {len(prof.properties)} ayar kameraya gönderildi "
+                               "(her birinin sonucu ayrıca yazılır).")
 
     def on_closed(self) -> None:
         self._props = None
@@ -1842,6 +1886,8 @@ class MainWindow(QMainWindow):
             self.match_list.addItem(f"… ve {len(res.candidates) - len(top)} kayıt daha (Gelişmiş mod → Kablo Kataloğu)")
 
     def on_frame(self, frame: np.ndarray) -> None:
+        if self.frozen:
+            return                  # önizleme dondurulmuş: ekrandaki kare (ve _last_frame) değişmez
         self._last_frame = frame
         self.live_view.show_frame(frame)
 
@@ -1856,6 +1902,9 @@ class MainWindow(QMainWindow):
             else None
         )
         self.capture_view.show_frame(frame)
+        if self.frozen:
+            self._last_frame = frame
+            self.live_view.show_frame(frame)
         h, w = frame.shape[:2]
         avg = metadata.get("frame_average") or {}
         q = metadata.get("quality") or {}
@@ -1878,6 +1927,7 @@ class MainWindow(QMainWindow):
 
     def on_properties(self, props: CameraProperties) -> None:
         self._props = props
+        self.camera_settings.update_properties(props)
         self._recheck_calibration()
         rows: list[tuple[str, str, str]] = [
             ("Kamera kimliği", props.camera_id, "Geçici (indeks tabanlı)"),
@@ -1914,6 +1964,93 @@ class MainWindow(QMainWindow):
         self._show_banner(message, "error")
         if self.state == UiState.BUSY:
             self._set_state(UiState.IDLE)
+
+    # ------------------------------------------- CVA 1.0 Faz 1: kamera
+
+    def on_freeze_toggled(self, frozen: bool) -> None:
+        self.frozen = bool(frozen)
+        self.freeze_button.setText("Dondurmayı Kaldır" if frozen else "Görüntüyü Dondur")
+        if frozen:
+            self.controller.capture()          # ekranda kalan kare = yakalanan tam çözünürlüklü kare
+        self.log_event("Önizleme donduruldu." if frozen else "Önizleme yeniden canlı.")
+
+    def on_analysis_rate(self, rate: float, last_ms: float) -> None:
+        self.analysis_rate_label.setText("Analiz: —" if rate <= 0 else f"Analiz: {rate:.1f}/s ({last_ms:.0f} ms)")
+
+    def on_property_set(self, result) -> None:
+        self.camera_settings.show_result(result)
+        self.log_event(f"Kamera ayarı {result.key} = {result.requested:g}: {result.message_tr}")
+        if result.applied:
+            self.controller.request_properties(False)
+
+    def on_reconnecting(self, attempt: int, max_attempts: int, delay_s: float) -> None:
+        self._show_banner(f"Kamera bağlantısı kesildi — {delay_s:g} s sonra yeniden bağlanılacak "
+                          f"(deneme {attempt}/{max_attempts}). Durdurmak için 'Kamerayı Kapat'.", "warning")
+        self.close_button.setEnabled(True)
+
+    def on_reconnected(self, info) -> None:
+        self._hide_banner()
+        self.log_event(f"Kamera yeniden bağlandı: {info.display_name}.")
+
+    def on_reconnect_failed(self, message: str) -> None:
+        self.log_event(message)
+        self._show_banner(message, "error")
+
+    def _reload_profiles(self) -> None:
+        try:
+            names = self.camera_profiles.names()
+        except ProfileError as exc:
+            self.log_event(f"Hata: {exc}")
+            names = []
+        self.camera_settings.set_profiles(names)
+
+    def on_save_profile(self) -> None:
+        from PyQt5.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "Kamera profili", "Profil adı:")
+        if ok and name.strip():
+            self.save_camera_profile(name.strip())
+
+    def save_camera_profile(self, name: str, notes: str = "") -> CameraProfile | None:
+        info = self.camera_combo.currentData()
+        if info is None or self._props is None or self.state != UiState.OPEN:
+            self.on_error("NO_CAMERA", "Profil kaydetmek için önce kamerayı açın.")
+            return None
+        w, h = self.resolution_combo.currentData()
+        try:
+            prof = CameraProfile(name=name, camera_index=info.index, backend=info.backend, width=w, height=h,
+                                 properties=properties_from_readings(self._props), notes=notes)
+            self.camera_profiles.save(prof)
+        except (ProfileError, OSError) as exc:
+            self.on_error("PROFILE_SAVE_FAILED", f"Kamera profili kaydedilemedi: {exc}")
+            return None
+        self._reload_profiles()
+        self.camera_settings.profile_combo.setCurrentText(name)
+        self.log_event(f"Kamera profili kaydedildi: {name} ({len(prof.properties)} ayar).")
+        return prof
+
+    def apply_camera_profile(self, name: str) -> bool:
+        try:
+            prof = self.camera_profiles.get(name)
+        except ProfileError as exc:
+            self.on_error("PROFILE_LOAD_FAILED", str(exc))
+            return False
+        if prof is None:
+            self.on_error("PROFILE_NOT_FOUND", f"Kamera profili bulunamadı: {name}")
+            return False
+        self._pending_profile = prof
+        self._hide_banner()
+        self._set_state(UiState.BUSY)
+        self.log_event(f"Profil '{name}' uygulanıyor: kamera {prof.backend}:{prof.camera_index} açılıyor…")
+        self.controller.open_camera(prof.camera_index, prof.backend, prof.width, prof.height)
+        return True
+
+    def delete_camera_profile(self, name: str) -> None:
+        try:
+            if self.camera_profiles.delete(name):
+                self.log_event(f"Kamera profili silindi: {name}")
+        except (ProfileError, OSError) as exc:
+            self.on_error("PROFILE_DELETE_FAILED", f"Profil silinemedi: {exc}")
+        self._reload_profiles()
 
     def on_disconnected(self, message: str) -> None:
         self.live_view.clear_image("Kamera bağlantısı kesildi")
