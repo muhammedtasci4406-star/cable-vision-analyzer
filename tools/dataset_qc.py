@@ -20,25 +20,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from dataset_tools.layout import init_layout  # noqa: E402
-from dataset_tools.manifest import read_rows, register_new_images, write_rows  # noqa: E402
+from dataset_tools.manifest import register_new_images  # noqa: E402
 from dataset_tools.qc import run_qc, write_report  # noqa: E402
-from dataset_tools.split import split_records  # noqa: E402
+from dataset_tools.split import write_split_file  # noqa: E402
 
 
 def make_split(root: Path, test_fraction: float, seed: int, by_session: bool, overwrite: bool) -> Path:
-    target = root / "metadata" / "split.csv"
-    if target.exists() and not overwrite:
-        raise FileExistsError(f"{target} var; değiştirmek için --uzerine-yaz (önceki bölmeyle eğitilmiş "
-                              "modellerin test seti değişir)")
-    rows = [r for r in read_rows(root / "metadata" / "images.csv") if r.get("kaynak") == "GERCEK"]
-    samples = {r["numune_id"]: r.get("aile", "") for r in read_rows(root / "metadata" / "numuneler.csv")}
-    for r in rows:
-        r["aile"] = samples.get(r.get("numune_id", ""), "")
-    train, test = split_records(rows, test_fraction, seed, by_session=by_session, stratify_key="aile")
-    out = [{"numune_id": s, "bolum": "egitim"} for s in sorted(train)] + \
-          [{"numune_id": s, "bolum": "test"} for s in sorted(test)]
-    write_rows(target, out, ("numune_id", "bolum"))
-    return target
+    """Geriye uyumluluk: asıl uygulama ``dataset_tools.split.write_split_file`` (CVA 1.0 Faz 1)."""
+    return write_split_file(root, test_fraction, seed, by_session, overwrite)
 
 
 def main(argv: list[str] | None = None) -> int:

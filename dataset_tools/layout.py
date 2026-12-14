@@ -23,7 +23,7 @@ DIRS: tuple[str, ...] = (
     # kusur verisi (anomali için normal; kusur sınıflandırması için türler)
     "defects/normal", "defects/scratch", "defects/deformation", "defects/broken_strand",
     "defects/insulation_damage", "defects/irregular_braid",
-    "synthetic",            # simülasyon/sentetik üreticiler (ai/yolo_dataset vb.)
+    "synthetic",            # simülasyon/sentetik üreticiler (simulation/yolo_dataset vb.)
     "external",             # harici veri setleri — kaynak + lisans zorunlu, OTOMATİK KARIŞTIRILMAZ
     "metadata",
 )

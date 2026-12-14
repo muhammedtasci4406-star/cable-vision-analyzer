@@ -219,3 +219,31 @@ def test_window_close_during_reconnect_returns_idle(qtbot, window):
     qtbot.waitUntil(lambda: "yeniden bağlanılacak" in win.banner.text(), timeout=4000)
     win.close_button.click()
     assert win.state == UiState.IDLE and not win.banner.isVisible()
+
+
+# ---------------------------------------------------------------- sayfa haritası
+
+def test_page_map_has_13_pages_and_honest_status():
+    from interface.navigation import PAGES, STATUS_PLANNED
+    assert len(PAGES) == 13 and len({p.key for p in PAGES}) == 13
+    for p in PAGES:
+        if p.status == STATUS_PLANNED:
+            assert p.target == "" and p.phase and p.missing_tr      # planlı sayfa bir yere götürmez
+        else:
+            assert p.target
+
+
+def test_go_to_page_navigates_and_never_fakes_planned(qtbot, window, monkeypatch):
+    from interface import main_window as mw
+    shown = []
+    monkeypatch.setattr(mw.QMessageBox, "information", lambda *a, **k: shown.append(a[1:]))
+    win, _ = window
+    win.set_ui_mode("basit")
+    assert win.go_to_page("live") == "VAR"
+    assert win.ui_mode == "gelismis" and win.tabs.currentIndex() == 0
+    assert win.go_to_page("history") == "VAR" and win.bottom_tabs.currentIndex() == 2
+    assert win.go_to_page("quality") == "KISMI" and win.tabs.currentIndex() == 4
+    idx = win.tabs.currentIndex()
+    assert win.go_to_page("manual") == "PLANLI"
+    assert win.tabs.currentIndex() == idx and shown and "henüz yok" in shown[-1][1]
+    assert len(win.page_actions) == 13

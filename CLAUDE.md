@@ -58,7 +58,7 @@
   yoksa OpenCV dnn. YOLO yalnızca konum/sınıf önerir; mm vermez. `CombinedProposer` = YOLO + v0.9 dedektörü
   (canlı AI aday kaynağı). Kullanıcı modelleri `models/yolo_*.onnx` yerleşikten önce gelir.
 * Eğitim: `tools/train_yolo.py` (ultralytics yalnızca eğitimde; GUI'li opencv-python çeker → headless'e geri dön).
-  Veri `ai/yolo_dataset.py` (simülasyondan). Ultralytics AGPL-3.0: ticari dağıtım kararı E-15 ile birlikte.
+  Veri `simulation/yolo_dataset.py` (simülasyondan). Ultralytics AGPL-3.0: ticari dağıtım kararı E-15 ile birlikte.
 * `simulation/`: `virtual_camera` (iğne deliği, yan görünüş perspektifi korunur), `cable_model` (hazır örnekler
   katalog verisi DEĞİL), `runner` (canlı analizle aynı fonksiyonlar; ölçek `SIMULATION_IDEAL`), `live_scene`
   (FakeDevice.frame_source), `report` (her sayfada SİMÜLASYON), `sweep`. Arayüz `interface/simulation_dialog.py`.

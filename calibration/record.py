@@ -81,7 +81,7 @@ class CalibrationRecord:
 
     def to_scale(self):
         """Canlı ölçümün kullandığı ``ScaleCalibration`` (doğrulanmış yöntem: PIN_REGRESSION)."""
-        from image_processing.live_diameter import ScaleCalibration, ShapeKind
+        from calibration.scale_model import ScaleCalibration, ShapeKind
 
         return ScaleCalibration(mm_per_px=self.regression.a, calibration_id=self.calibration_id,
                                 kind=ShapeKind(self.view), method="PIN_REGRESSION", offset_mm=self.regression.b,

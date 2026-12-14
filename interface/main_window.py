@@ -464,6 +464,14 @@ class MainWindow(QMainWindow):
         m_file.addAction("Denetim izi…", self.open_audit)
         m_file.addSeparator()
         m_file.addAction("Çıkış", self.close)
+        # CVA 1.0 Faz 1: 13 sayfalık harita (mevcut panellere götürür; olmayanı açıkça söyler)
+        from interface.navigation import PAGES
+        m_pages = mb.addMenu("Sa&yfalar")
+        self.page_actions = {}
+        for page in PAGES:
+            a = m_pages.addAction(page.menu_text, lambda _=False, k=page.key: self.go_to_page(k))
+            self.page_actions[page.key] = a
+        self.menu_pages = m_pages
         m_cam = mb.addMenu("&Kamera")
         for a in (self.act_scan, self.act_open, self.act_close, self.act_capture):
             m_cam.addAction(a)
@@ -1188,15 +1196,17 @@ class MainWindow(QMainWindow):
             self.on_error("CORRECTION_FAILED", f"Düzeltme kaydedilemedi: {e}")
             return
         self.workspace.log("DUZELTME", f"{task}: {predicted or '—'} → {corrected} ({c.image_id})")
-        st = al.status(root, reg)
+        from training.registry import last_training_time
+        st = al.status(root, last_training=last_training_time(reg))
         self.analysis_panel.learning_label.setText(f"Kaydedildi: {c.path.name}. {st.text_tr()}")
         self.log_event(f"Aktif öğrenme: {task} {predicted or '—'} → {corrected} ({c.image_id})")
         self.last_learning_status = st
 
     def show_learning_status(self, show: bool = True):
         from dataset_tools import active_learning as al
+        from training.registry import last_training_time
         root, reg = self._learning_roots()
-        st = al.status(root, reg)
+        st = al.status(root, last_training=last_training_time(reg))
         per = ", ".join(f"{k}: {v}" for k, v in sorted((st.per_label or {}).items())) or "—"
         text = (st.text_tr() + f"\nEtiket dağılımı: {per}\nSon eğitim: {st.last_training or 'yok'}\n\n"
                 "Düzeltmeler dataset/raw altında etiketli kayıtlıdır. Yeniden eğitim: Yapay Zekâ → Model atölyesi "
@@ -1995,6 +2005,46 @@ class MainWindow(QMainWindow):
     def on_reconnect_failed(self, message: str) -> None:
         self.log_event(message)
         self._show_banner(message, "error")
+
+    # ------------------------------------------- CVA 1.0 Faz 1: sayfa gezinme
+
+    def go_to_page(self, key: str, show_message: bool = True) -> str:
+        """Sayfaya git. Dönüş: sayfanın durumu (VAR / KISMI / PLANLI). Planlı sayfa açılmış gibi gösterilmez."""
+        from interface.navigation import PAGE_BY_KEY, STATUS_PARTIAL, STATUS_PLANNED
+        page = PAGE_BY_KEY[key]
+        if page.status == STATUS_PLANNED:
+            msg = f"'{page.title_tr}' sayfası henüz yok ({page.phase}). {page.missing_tr}"
+            self.log_event(msg)
+            if show_message:
+                QMessageBox.information(self, page.title_tr, msg)
+            return page.status
+        if page.advanced and getattr(self, "ui_mode", UI_MODE_ADVANCED) != UI_MODE_ADVANCED:
+            if getattr(self, "user_role", "") == "operator":
+                msg = f"'{page.title_tr}' sayfası operatör rolünde kapalı (yalnız basit mod)."
+                self.log_event(msg)
+                if show_message:
+                    QMessageBox.information(self, page.title_tr, msg)
+                return page.status
+            self.set_ui_mode(UI_MODE_ADVANCED)
+        kind, _, arg = page.target.partition(":")
+        if kind == "tab":
+            self.right_dock.show()
+            self.right_dock.raise_()
+            self.tabs.setCurrentIndex(int(arg))
+        elif kind == "bottom":
+            self.bottom_dock.show()
+            self.bottom_dock.raise_()
+            self.bottom_tabs.setCurrentIndex(int(arg))
+        elif kind == "call":
+            getattr(self, arg)()
+        if page.status == STATUS_PARTIAL:
+            self.log_event(f"{page.title_tr}: kısmi sayfa. Eksik ({page.phase}): {page.missing_tr}")
+        return page.status
+
+    def show_settings_help(self) -> None:
+        from interface.navigation import PAGE_BY_KEY
+        self.log_event("Ayarlar: " + PAGE_BY_KEY["settings"].missing_tr)
+        QMessageBox.information(self, "Ayarlar", PAGE_BY_KEY["settings"].missing_tr)
 
     def _reload_profiles(self) -> None:
         try:

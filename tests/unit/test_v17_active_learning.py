@@ -44,5 +44,7 @@ def test_status_counts_since_last_training(tmp_path):
     st = al.status(tmp_path, threshold=3, last_training=(base + timedelta(days=1, hours=1)).isoformat())
     assert st.total == 5 and st.since_training == 3 and st.retrain_due
     assert "yeniden eğitim önerilir" in st.text_tr()
-    st2 = al.status(tmp_path, registry_root=tmp_path / "yok", threshold=20)
+    from training.registry import last_training_time
+    assert last_training_time(tmp_path / "yok") is None
+    st2 = al.status(tmp_path, threshold=20, last_training=last_training_time(tmp_path / "yok"))
     assert st2.since_training == 5 and not st2.retrain_due and st2.per_label == {"BRAIDED": 5}

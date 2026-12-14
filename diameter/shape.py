@@ -39,7 +39,7 @@ from core.status import MeasurementStatus
 from core.types import UNIT_MM, UNIT_PCT, MeasuredValue
 
 if TYPE_CHECKING:
-    from image_processing.live_diameter import ScaleCalibration
+    from calibration.scale_model import ScaleCalibration
 
 MIN_POINTS = 12
 MIN_ROTATIONS = 3

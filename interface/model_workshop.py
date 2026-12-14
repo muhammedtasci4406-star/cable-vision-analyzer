@@ -262,10 +262,10 @@ class ModelWorkshop(QDialog):
         return r
 
     def make_split(self) -> Path | None:
-        from tools.dataset_qc import make_split
+        from dataset_tools.split import write_split_file
 
         try:
-            p = make_split(self.dataset_root, self.test_frac.value(), 0, True, self.split_overwrite.isChecked())
+            p = write_split_file(self.dataset_root, self.test_frac.value(), 0, True, self.split_overwrite.isChecked())
         except (FileExistsError, ValueError, OSError) as exc:
             self.ds_out.setPlainText(f"Bölme yapılamadı: {exc}")
             return None

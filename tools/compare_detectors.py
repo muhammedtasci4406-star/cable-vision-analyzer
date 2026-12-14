@@ -60,7 +60,7 @@ def set_a(n: int):
 def set_b(n: int, view: str):
     from dataclasses import replace
 
-    from ai.yolo_dataset import random_camera, random_spec
+    from simulation.yolo_dataset import random_camera, random_spec
     from simulation.cable_model import compose, render_cable
 
     out, sd = [], 60_000_000

@@ -20,6 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ai.patches import straighten_patch  # noqa: F401  (geriye uyumlu ad)
 from simulation.cable_model import JACKET_COLORS, WIRE_MATERIALS, CableSpec, compose, render_cable, transform_polygons
 from simulation.virtual_camera import VirtualCamera
 
@@ -190,20 +191,6 @@ def _write_one_seg(a):
 # ---------------------------------------------------------------------------
 # Sargı sınıflandırma yaması
 # ---------------------------------------------------------------------------
-
-def straighten_patch(frame: np.ndarray, center: tuple[float, float], axis_deg: float, d_px: float,
-                     out: int = 224, length_factor: float = 1.6) -> np.ndarray:
-    """Kablo eksenini yatay yapıp çapın ``0.9``'u yüksekliğinde, ``length_factor·D`` uzunluğunda
-    yamayı keser ve ``out×out`` boyutuna getirir (sınıflandırıcı girişi)."""
-    L = d_px * length_factor
-    H = d_px * 0.9
-    M = cv2.getRotationMatrix2D(center, axis_deg, 1.0)
-    M[0, 2] += L / 2 - center[0]
-    M[1, 2] += H / 2 - center[1]
-    patch = cv2.warpAffine(frame, M, (max(8, int(L)), max(8, int(H))), flags=cv2.INTER_AREA,
-                           borderMode=cv2.BORDER_REPLICATE)
-    return cv2.resize(patch, (out, out), interpolation=cv2.INTER_AREA)
-
 
 def cls_sample(seed: int, label: str, size=(640, 480)) -> np.ndarray:
     rng = np.random.default_rng(seed)

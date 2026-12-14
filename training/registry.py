@@ -17,6 +17,7 @@ seçilen sürümü o yola kopyalar (meta .json ile birlikte).
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import re
 import shutil
@@ -25,6 +26,8 @@ from datetime import datetime
 from pathlib import Path
 
 from dataset_tools.tasks import get_task
+
+log = logging.getLogger(__name__)
 
 STATUSES = ("EGITILMEDI", "ADAY", "DOGRULANDI")
 
@@ -159,3 +162,24 @@ class ModelRegistry:
             meta["warning"] = "Model gerçek, ayrılmış test verisiyle doğrulanmadı (durum ADAY)."
         dst.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         return dst
+
+
+def last_training_time(registry_root: str | Path | None, task: str = "winding_cls") -> str | None:
+    """Model kaydındaki (training/registry) bu görev için en yeni eğitim zamanı, yoksa None."""
+    if registry_root is None or not Path(registry_root).exists():
+        return None
+    try:
+        times = [str(v.meta.get("trained") or "") for v in ModelRegistry(registry_root).versions(task)]
+    except Exception as exc:   # kayıt okunamadı: eğitim yapılmamış say, ama nedeni günlüğe yaz
+        log.warning("Model kaydı okunamadı (%s): %s", registry_root, exc)
+        return None
+    times = [t for t in times if t]
+    return max(times, key=_parse) if times else None
+
+
+def _parse(t: str) -> datetime:
+    try:
+        d = datetime.fromisoformat(t)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return d if d.tzinfo is not None else d.astimezone()

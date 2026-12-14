@@ -140,7 +140,7 @@ def test_sweep_small():
 # --- YOLO verisi ve çalışma zamanı (torch/ultralytics gerekmez) ------------------------------
 
 def test_seg_sample_labels_valid():
-    from ai.yolo_dataset import SEG_CLASSES, seg_sample
+    from simulation.yolo_dataset import SEG_CLASSES, seg_sample
 
     for sd in range(6):
         img, labels = seg_sample(sd, (320, 240))
@@ -152,7 +152,7 @@ def test_seg_sample_labels_valid():
 
 
 def test_straighten_patch_and_cls_sample():
-    from ai.yolo_dataset import cls_sample, straighten_patch
+    from simulation.yolo_dataset import cls_sample, straighten_patch
 
     f = np.zeros((200, 300, 3), np.uint8)
     f[80:120] = 255                                         # yatay bant
@@ -215,7 +215,7 @@ def test_builtin_yolo_seg_finds_side_and_end():
 
 @pytest.mark.skipif(not _builtin("yolo_winding_cls").exists(), reason="yerleşik YOLO cls modeli yok")
 def test_builtin_yolo_cls_on_synthetic_patches():
-    from ai.yolo_dataset import cls_sample
+    from simulation.yolo_dataset import cls_sample
     from ai.yolo_runtime import YoloWindingClassifier
 
     clf = YoloWindingClassifier()

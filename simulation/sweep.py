@@ -16,7 +16,7 @@ from simulation.virtual_camera import VirtualCamera
 
 
 def random_validation_spec(rng: np.random.Generator):
-    from ai.yolo_dataset import random_spec
+    from simulation.yolo_dataset import random_spec
 
     spec = random_spec(rng)
     if spec.view == "side":

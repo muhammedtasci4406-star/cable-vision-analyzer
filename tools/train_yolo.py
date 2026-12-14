@@ -55,7 +55,7 @@ def _merge_extra(seg_yaml: Path, extra: Path, work: Path) -> Path:
 def train_seg(args) -> dict:
     from ultralytics import YOLO
 
-    from ai.yolo_dataset import SEG_CLASSES, write_seg_dataset
+    from simulation.yolo_dataset import SEG_CLASSES, write_seg_dataset
 
     data = Path(args.veri) / "seg"
     yaml = data / "data.yaml"
@@ -103,7 +103,7 @@ def train_seg(args) -> dict:
 def train_cls(args) -> dict:
     from ultralytics import YOLO
 
-    from ai.yolo_dataset import CLS_CLASSES, write_cls_dataset
+    from simulation.yolo_dataset import CLS_CLASSES, write_cls_dataset
 
     data = Path(args.veri) / "cls"
     if args.uret or not (data / "train").exists():

@@ -164,6 +164,30 @@ EN: dict[str, str] = {
         "physical references (Phase 2 calibration not done). mm values without a validated calibration are "
         "ESTIMATED. Catalog consistency scores and class scores are not probabilities. Unmeasured values are "
         "shown as “—”. Information read from the print is the read text, not a measurement.",
+    # CVA 1.0 Faz 1: sayfa haritası, kamera ayarları ve profiller
+    "Sayfalar": "Pages",
+    "Gösterge Paneli (planlı)": "Dashboard (planned)",
+    "Canlı Kamera": "Live Camera",
+    "Kesit Analizi (kısmi)": "Cross Section Analysis (partial)",
+    "Dış Yüzey Analizi (kısmi)": "Outer Surface Analysis (partial)",
+    "Manuel Ölçüm (planlı)": "Manual Measurement (planned)",
+    "Otomatik Ölçüm": "Automatic Measurement",
+    "Kalibrasyon (kısmi)": "Calibration (partial)",
+    "Yapay Zekâ Modelleri": "AI Model Management",
+    "Kalite Kontrol (kısmi)": "Quality Control (partial)",
+    "Raporlar (kısmi)": "Reports (partial)",
+    "Ayarlar (kısmi)": "Settings (partial)",
+    "Kamera Ayarları ve Profiller": "Camera Settings and Profiles",
+    "Ayar:": "Setting:",
+    "Ayarı Uygula": "Apply Setting",
+    "Profil:": "Profile:",
+    "Profil Kaydet…": "Save Profile…",
+    "Profili Uygula": "Apply Profile",
+    "Sil": "Delete",
+    "Görüntüyü Dondur": "Freeze Image",
+    "Dondurmayı Kaldır": "Unfreeze",
+    "Analiz: —": "Analysis: —",
+    "Kamera açık değil.": "Camera is not open.",
 }
 
 TR: dict[str, str] = {v: k for k, v in EN.items() if v != k}

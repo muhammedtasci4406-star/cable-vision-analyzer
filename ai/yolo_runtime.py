@@ -336,7 +336,7 @@ class YoloWindingClassifier:
                         break
         if geometry is None:
             return None
-        from ai.yolo_dataset import straighten_patch
+        from ai.patches import straighten_patch
 
         (cx, cy), ang, d = geometry
         return self.classify_patch(straighten_patch(frame, (cx, cy), ang, d, out=self.imgsz))

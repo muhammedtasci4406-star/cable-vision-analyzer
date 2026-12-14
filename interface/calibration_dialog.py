@@ -12,7 +12,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import cv2
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
@@ -39,6 +38,8 @@ from PyQt5.QtWidgets import (
 from calibration.intrinsics import IntrinsicCalibration, calibrate
 from calibration.record import CalibrationRecord, list_records
 from calibration.scale import ScaleFitError, fit_pin_regression
+from core.errors import ImageSaveError
+from core.image_io import save_png
 from dataset_tools.manifest import IMAGE_EXTS, read_image
 from interface.task_runner import TaskRunner
 
@@ -160,7 +161,11 @@ class CalibrationDialog(QDialog):
         d = Path(self.board_dir.text())
         d.mkdir(parents=True, exist_ok=True)
         p = d / f"tahta_{datetime.now():%Y%m%d-%H%M%S-%f}.png"
-        cv2.imwrite(str(p), frame)
+        try:
+            save_png(p, frame)           # Unicode (Türkçe) klasör adlarında da güvenli
+        except ImageSaveError as exc:
+            self.ic_out.setPlainText(f"Kare kaydedilemedi: {exc.message_tr}")
+            return None
         self._update_board_count()
         return p
 

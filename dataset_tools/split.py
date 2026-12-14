@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import random
 from collections.abc import Iterable, Mapping
+from pathlib import Path
+
+from dataset_tools.manifest import read_rows, write_rows
 
 
 def merge_by_session(sample_sessions: Iterable[tuple[str, str]]) -> dict[str, str]:
@@ -98,3 +101,20 @@ def split_records(records: Iterable[Mapping[str, str]], test_fraction: float = 0
     train = {s for s, u in unit_of.items() if u in tr_u}
     test = {s for s, u in unit_of.items() if u in te_u}
     return train, test
+
+
+def write_split_file(root: Path, test_fraction: float, seed: int, by_session: bool, overwrite: bool) -> Path:
+    """Yalnız GERCEK kayıtlardan numune (+oturum) düzeyinde eğitim/test bölmesi yazar: metadata/split.csv."""
+    target = Path(root) / "metadata" / "split.csv"
+    if target.exists() and not overwrite:
+        raise FileExistsError(f"{target} var; değiştirmek için --uzerine-yaz (önceki bölmeyle eğitilmiş "
+                              "modellerin test seti değişir)")
+    rows = [r for r in read_rows(Path(root) / "metadata" / "images.csv") if r.get("kaynak") == "GERCEK"]
+    samples = {r["numune_id"]: r.get("aile", "") for r in read_rows(Path(root) / "metadata" / "numuneler.csv")}
+    for r in rows:
+        r["aile"] = samples.get(r.get("numune_id", ""), "")
+    train, test = split_records(rows, test_fraction, seed, by_session=by_session, stratify_key="aile")
+    out = [{"numune_id": s, "bolum": "egitim"} for s in sorted(train)] + \
+          [{"numune_id": s, "bolum": "test"} for s in sorted(test)]
+    write_rows(target, out, ("numune_id", "bolum"))
+    return target

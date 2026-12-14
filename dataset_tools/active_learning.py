@@ -22,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 
+from core.errors import ImageSaveError
+from core.image_io import save_png
 from dataset_tools.layout import init_layout
 from dataset_tools.manifest import IMAGE_COLUMNS, read_rows, sha256_file, write_rows
 from dataset_tools.tasks import RAW_FOLDER_CLASS
@@ -83,7 +85,6 @@ def record_correction(root: str | Path, image: np.ndarray, task: str, predicted:
                       *, score: float | None = None, sample_id: str = "", session: str = "", user: str = "",
                       camera: str = "", now: datetime | None = None) -> Correction:
     """``task``: ``winding_cls`` (corrected = WindingClass değeri) veya ``core_count`` (corrected = sayı)."""
-    import cv2
 
     root = Path(root)
     init_layout(root)
@@ -106,8 +107,10 @@ def record_correction(root: str | Path, image: np.ndarray, task: str, predicted:
     while p.exists():
         k += 1
         p = d / f"{stem}_{k}.png"
-    if not cv2.imwrite(str(p), image):
-        raise OSError(f"Görüntü yazılamadı: {p}")
+    try:
+        save_png(p, image, verify=False)     # Unicode yol güvenli (Windows, Türkçe klasör adları)
+    except ImageSaveError as exc:
+        raise OSError(f"Görüntü yazılamadı: {p} ({exc.message_tr})") from exc
     mpath = root / "metadata" / "images.csv"
     rows = read_rows(mpath)
     used = {r.get("goruntu_id") for r in rows}
@@ -129,19 +132,6 @@ def record_correction(root: str | Path, image: np.ndarray, task: str, predicted:
     return Correction(gid, p, task, predicted or "", str(corrected))
 
 
-def last_training_time(registry_root: str | Path | None, task: str = "winding_cls") -> str | None:
-    """Model kaydındaki (training/registry) bu görev için en yeni eğitim zamanı, yoksa None."""
-    if registry_root is None or not Path(registry_root).exists():
-        return None
-    try:
-        from training.registry import ModelRegistry
-        times = [str(v.meta.get("trained") or "") for v in ModelRegistry(registry_root).versions(task)]
-    except Exception:   # kayıt okunamadı: eğitim yapılmamış say
-        return None
-    times = [t for t in times if t]
-    return max(times, key=_parse) if times else None
-
-
 def _parse(t: str) -> datetime:
     try:
         d = datetime.fromisoformat(t)
@@ -150,10 +140,11 @@ def _parse(t: str) -> datetime:
     return d if d.tzinfo is not None else d.astimezone()
 
 
-def status(root: str | Path, registry_root: str | Path | None = None, threshold: int = RETRAIN_THRESHOLD,
-           last_training: str | None = None) -> LearningStatus:
+def status(root: str | Path, threshold: int = RETRAIN_THRESHOLD, last_training: str | None = None) -> LearningStatus:
+    """Düzeltme durumu. ``last_training``: son eğitim zamanı (``training.registry.last_training_time``);
+    CVA 1.0 Faz 1'de bu paket ``training``'i içe aktarmasın diye (döngü) çağıran tarafından verilir."""
     rows = read_rows(Path(root) / "metadata" / "duzeltmeler.csv")
-    last = last_training if last_training is not None else last_training_time(registry_root)
+    last = last_training
     since = [r for r in rows if not last or _parse(r.get("zaman", "")) > _parse(last)]
     per: dict[str, int] = {}
     for r in rows:

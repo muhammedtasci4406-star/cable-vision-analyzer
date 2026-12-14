@@ -1,7 +1,7 @@
 # v0.16 — Windows'ta önerilen SABİT sürümler (pip "constraints" dosyası).
 # BASLAT.bat bunu otomatik kullanır:  pip install -r requirements.txt -c requirements-lock.txt
 # Python 3.11, 3.12 ve 3.13 için Windows (win_amd64) tekerlek dosyalarının hepsi PyPI'de var (10.12.2026'da denetlendi).
-# Bu sürümlerle test takımı Python 3.11'de çalıştırıldı (Linux, ekransız Qt).
+# Bu sürümlerle test takımı Python 3.11 ve 3.12'de çalıştırıldı (Linux, ekransız Qt; 14.12.2026: 3.12'de 522 geçti).
 # onnxruntime 1.32.0 kullanıcının Windows'unda içe aktarılırken çöktü; 1.22.1'e sabitlendi.
 numpy==2.2.6
 opencv-python-headless==5.1.0.95
@@ -12,6 +12,9 @@ openpyxl==3.1.5
 reportlab==4.4.4
 onnxruntime==1.22.1
 # v0.17: kılıf baskısı okuma (OCR) varsayılan olarak kurulur (BASLAT.bat). rapidocr kendisi --no-deps kurulur.
+# DİKKAT: Bu dosya bir "constraints" (-c) dosyasıdır; "pip install -r requirements-lock.txt" ile KURMAYIN.
+# Öyle kurulursa rapidocr-onnxruntime bağımlılık olarak GUI'li opencv-python çeker ve PyQt5 ile çakışır
+# (CVA 1.0 Faz 0 denetiminde görüldü). Doğru: pip install -r requirements.txt -c requirements-lock.txt
 pyclipper==1.4.0
 Shapely==2.2.0
 PyYAML==6.0.4
