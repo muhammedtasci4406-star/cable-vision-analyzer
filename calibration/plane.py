@@ -5,8 +5,10 @@ yüksekliğine (altına kablo yarıçapı kadar altlık koyarak) — konur ve te
 ölçüm düzlemi arasındaki yükseklik farkı Δz, ölçeği yaklaşık Δz/Z oranında değiştirir (Z: kamera mesafesi);
 ör. Z = 150 mm, Δz = 5 mm → %3,3. Bu fark yazılımla görülemez; kurulum talimatıdır.
 
-Homografi H, iç kalibrasyon varsa bozulması giderilmiş (undistort) noktalar üzerinde kestirilir; ölçümde de
-noktalar önce aynı biçimde düzeltilir. Yerel ölçek, H'nin bir noktadaki Jacobian'ından gelir; X ve Y ölçekleri
+Koordinat sistemi: iç kalibrasyon (mercek) varsa canlı görüntü zaten düzeltilir (``calibration.undistort``),
+ölçüm noktaları da DÜZELTİLMİŞ piksel koordinatındadır. H bu koordinatlarda tanımlıdır; ölçüm sırasında
+noktalar yeniden düzeltilmez. Ham kareden kalibrasyon yapılırken köşeler önce düzeltilir
+(``points_undistorted=False``); zaten düzeltilmiş kareden yapılıyorsa ``points_undistorted=True``. Yerel ölçek, H'nin bir noktadaki Jacobian'ından gelir; X ve Y ölçekleri
 ve eksenler arası açı ayrı ayrı raporlanır (kare olmayan piksel / eğik düzlem bunlardan görünür).
 
 Kalite: tahta noktalarının homografiye göre artığı (mm, RMS ve en büyük), noktaların görüntüyü kaplama oranı,
@@ -78,11 +80,9 @@ class PlaneCalibration:
         return "KABUL"
 
     # ------------------------------------------------------------------ dönüşümler
-    def _prep(self, pts_px) -> np.ndarray:
-        p = np.asarray(pts_px, np.float64).reshape(-1, 2)
-        if self.intrinsics is not None:
-            p = undistort_points(p, self.intrinsics)
-        return p
+    @staticmethod
+    def _prep(pts_px) -> np.ndarray:
+        return np.asarray(pts_px, np.float64).reshape(-1, 2)
 
     def to_plane(self, pts_px) -> np.ndarray:
         """Piksel noktaları (N, 2) → düzlemde mm (N, 2)."""
@@ -151,8 +151,11 @@ class PlaneCalibration:
 
 def calibrate_plane(image_points, object_points_mm, image_size: tuple[int, int],
                     intrinsics: IntrinsicCalibration | None = None, board: dict | None = None,
-                    calibration_id: str = "") -> PlaneCalibration:
-    """Tahta köşelerinden (px ↔ mm, z = 0) düzlem kalibrasyonu."""
+                    calibration_id: str = "", points_undistorted: bool = False) -> PlaneCalibration:
+    """Tahta köşelerinden (px ↔ mm, z = 0) düzlem kalibrasyonu.
+
+    ``points_undistorted``: köşeler zaten mercek düzeltmeli kareden alındıysa True (yeniden düzeltilmez).
+    """
     img = np.asarray(image_points, np.float64).reshape(-1, 2)
     obj = np.asarray(object_points_mm, np.float64)
     if obj.size not in (2 * len(img), 3 * len(img)):
@@ -162,7 +165,7 @@ def calibrate_plane(image_points, object_points_mm, image_size: tuple[int, int],
         raise PlaneCalibrationError(f"Düzlem kalibrasyonu için en az {MIN_POINTS} eşleşen köşe gerekli ({len(img)})")
     if intrinsics is not None and tuple(intrinsics.image_size) != tuple(image_size):
         raise PlaneCalibrationError(f"İç kalibrasyon {intrinsics.image_size} için; görüntü {image_size}")
-    und = undistort_points(img, intrinsics) if intrinsics is not None else img
+    und = undistort_points(img, intrinsics) if (intrinsics is not None and not points_undistorted) else img
     H, _ = cv2.findHomography(und, obj2, 0)
     if H is None:
         raise PlaneCalibrationError("Homografi hesaplanamadı (noktalar doğrusal olabilir)")
@@ -175,7 +178,7 @@ def calibrate_plane(image_points, object_points_mm, image_size: tuple[int, int],
 
     tilt = None
     if intrinsics is not None:
-        ok, rvec, _tvec = cv2.solvePnP(np.column_stack([obj2, np.zeros(len(obj2))]), img, intrinsics.K, intrinsics.D)
+        ok, rvec, _tvec = cv2.solvePnP(np.column_stack([obj2, np.zeros(len(obj2))]), und, intrinsics.K, None)
         if ok:
             R, _ = cv2.Rodrigues(rvec)
             tilt = float(math.degrees(math.acos(min(1.0, abs(R[2, 2])))))
@@ -204,7 +207,7 @@ def calibrate_plane(image_points, object_points_mm, image_size: tuple[int, int],
 
 
 def calibrate_plane_from_image(image: np.ndarray, spec, intrinsics: IntrinsicCalibration | None = None,
-                               calibration_id: str = "") -> PlaneCalibration:
+                               calibration_id: str = "", points_undistorted: bool = False) -> PlaneCalibration:
     """Tek ChArUco görüntüsünden düzlem kalibrasyonu (``spec``: ``calibration.charuco.BoardSpec``)."""
     from calibration.charuco import detect
 
@@ -212,4 +215,4 @@ def calibrate_plane_from_image(image: np.ndarray, spec, intrinsics: IntrinsicCal
     if d is None:
         raise PlaneCalibrationError("Görüntüde ChArUco tahtası bulunamadı (ya da çok az köşe görünüyor)")
     return calibrate_plane(d.image_points, d.object_points, (image.shape[1], image.shape[0]), intrinsics,
-                           spec.as_dict(), calibration_id)
+                           spec.as_dict(), calibration_id, points_undistorted)

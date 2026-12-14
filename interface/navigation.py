@@ -42,18 +42,17 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("dashboard", "Gösterge Paneli", "Dashboard", STATUS_PLANNED, "", "Faz 6",
              "Kamera, kalibrasyon, model durumu ve son ölçümlerin özet ekranı henüz yok."),
     PageSpec("live", "Canlı Kamera", "Live Camera", STATUS_VAR, "tab:0", advanced=True),
-    PageSpec("cross_section", "Kesit Analizi", "Cross Section Analysis", STATUS_PARTIAL, "tab:3", "Faz 2–4",
-             "Damar sayısı, damar/iletken çapı ve dış çap var. Yalıtım kalınlığı, tek/çok telli ayrımı, "
-             "merkezler arası mesafe ve ayrı kesit kalibrasyon profili yok."),
-    PageSpec("outer_surface", "Dış Yüzey Analizi", "Outer Surface Analysis", STATUS_PARTIAL, "tab:3", "Faz 2–4",
-             "Dış çap, sargı ve ovalite (döndürerek) var. Uzunluk boyunca çap profili ve kusur türü tespiti yok "
-             "(yalnız 'anormal bölge' adayı)."),
-    PageSpec("manual", "Manuel Ölçüm", "Manual Measurement", STATUS_PLANNED, "", "Faz 2",
-             "İki/çok nokta mesafe, çizgiyle çap, kontur düzeltme ve otomatik ölçümle karşılaştırma henüz yok."),
+    PageSpec("cross_section", "Kesit Analizi", "Cross Section Analysis", STATUS_PARTIAL, "tab:3", "Faz 4",
+             "Damar sayısı, damar/iletken çapı, dış çap ve ISO 1101 dairesellik var. Yalıtım kalınlığı, tek/çok "
+             "telli ayrımı ve merkezler arası mesafe yok."),
+    PageSpec("outer_surface", "Dış Yüzey Analizi", "Outer Surface Analysis", STATUS_PARTIAL, "tab:3", "Faz 4",
+             "Dış çap, sargı, ovalite (döndürerek) ve görüntüdeki çap profili (koniklik, aykırı kesit) var. "
+             "Kusur türü tespiti yok (yalnız 'anormal bölge' adayı)."),
+    PageSpec("manual", "Manuel Ölçüm", "Manual Measurement", STATUS_PARTIAL, "call:open_manual_measure", "Faz 4",
+             "İki nokta (kenara alt piksel yapıştırmalı) uzaklık var. Çok nokta, kontur düzeltme ve otomatik "
+             "ölçümle yan yana karşılaştırma yok."),
     PageSpec("automatic", "Otomatik Ölçüm", "Automatic Measurement", STATUS_VAR, "tab:1"),
-    PageSpec("calibration", "Kalibrasyon", "Calibration", STATUS_PARTIAL, "call:open_calibration", "Faz 2",
-             "Mercek (satranç tahtası) ve pim regresyonu var. ChArUco, X/Y ayrı ölçek ve düzlem (perspektif) "
-             "kalibrasyonu yok."),
+    PageSpec("calibration", "Kalibrasyon", "Calibration", STATUS_VAR, "call:open_calibration"),
     PageSpec("ai_models", "Yapay Zekâ Modelleri", "AI Model Management", STATUS_VAR, "tab:2", advanced=True),
     PageSpec("catalog", "Kablo Kataloğu", "Cable Catalog", STATUS_VAR, "bottom:0"),
     PageSpec("quality", "Kalite Kontrol", "Quality Control", STATUS_PARTIAL, "tab:4", "Faz 5",

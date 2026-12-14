@@ -56,6 +56,19 @@ class DiameterProfile:
                 "mm": dict(self.mm), "notes": list(self.notes)}
 
 
+def _theil_sen(t: np.ndarray, d: np.ndarray, max_n: int = 400) -> float:
+    """Çiftler arası eğimlerin medyanı (aykırı değerlere dayanıklı eğim)."""
+    if len(t) > max_n:                      # O(n²) çift sayısını sınırla: eşit aralıklı alt örnek
+        idx = np.linspace(0, len(t) - 1, max_n).astype(int)
+        t, d = t[idx], d[idx]
+    i, j = np.triu_indices(len(t), 1)
+    dt = t[j] - t[i]
+    ok = dt != 0
+    if not ok.any():
+        return 0.0
+    return float(np.median((d[j] - d[i])[ok] / dt[ok]))
+
+
 def analyze_profile(positions_px, diameters_px, scale=None) -> DiameterProfile | None:
     """``scale``: ``calibration.scale_model.ScaleCalibration`` (yan görünüş) veya None."""
     t = np.asarray(positions_px, np.float64).reshape(-1)
@@ -67,8 +80,12 @@ def analyze_profile(positions_px, diameters_px, scale=None) -> DiameterProfile |
     order = np.argsort(t)
     t, d = t[order] - t[order][0], d[order]
     med = float(np.median(d))
-    mad = 1.4826 * float(np.median(np.abs(d - med)))
-    out = tuple(int(i) for i in np.flatnonzero(np.abs(d - med) > OUTLIER_K * max(mad, 0.05)))
+    # Aykırı kesitler sağlam (Theil–Sen) doğrudan sapmaya göre aranır: koniklik MAD'ı şişirip
+    # gerçek bir şişkinliği gizlemesin.
+    rob = d - _theil_sen(t, d) * t
+    rob = rob - float(np.median(rob))
+    mad = 1.4826 * float(np.median(np.abs(rob)))
+    out = tuple(int(i) for i in np.flatnonzero(np.abs(rob) > OUTLIER_K * max(mad, 0.05)))
     keep = np.ones(len(d), bool)
     keep[list(out)] = False
     A = np.column_stack([t[keep], np.ones(keep.sum())])

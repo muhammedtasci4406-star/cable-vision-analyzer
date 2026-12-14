@@ -92,6 +92,17 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.19 (CVA 1.0 Faz 2 — metroloji)
+
+Kalibrasyon penceresi (Ölçüm → Kalibrasyon…) artık **ChArUco** tahtası destekler: tahta PDF'i programdan
+alınır, gerçek boyutta yazdırılıp kare kenarı kumpasla ölçülür. **3. Düzlem** sekmesi tek tahta görüntüsünden
+X/Y ölçeği ve düzlem dönüşümünü (homografi) çıkarır. Bir kalibrasyon etkinleştirilirken geçerliliği denetlenir
+(kamera/çözünürlük uyumu, kalite, yaş); **geçersizse mm üretilmez**. Çap sonuçları belirsizlik bütçesiyle
+(U, k=2) verilir; eksik bileşenler "hesaplanmadı" diye listelenir. Uç kesitte ISO 1101 dairesellik
+(MZC/LSC/MCC/MIC), yan görünüşte eksen boyunca çap profili (koniklik, şişkinlik) hesaplanır.
+**Ölçüm → Manuel ölçüm (iki nokta)…** dondurulmuş karede iki noktayı kenara yapıştırarak mm cinsinden ölçer
+(`results/manuel_olcumler.csv`). Kamera profili kaydedildiği kalibrasyonu da hatırlar.
+
 ### v0.18 (CVA 1.0 Faz 1 + ölçüm çekirdeği)
 
 Kamera koparsa kendiliğinden yeniden bağlanır, kamera ayarları panelden uygulanır ve profil olarak saklanır,

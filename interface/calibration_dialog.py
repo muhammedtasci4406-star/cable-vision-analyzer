@@ -1,4 +1,5 @@
-"""Kalibrasyon sihirbazı: 1) mercek (satranç tahtası), 2) pim regresyonu (ölçek), 3) kayıtlar.
+"""Kalibrasyon sihirbazı: 1) mercek (satranç tahtası / ChArUco), 2) pim regresyonu (ölçek),
+3) düzlem (ChArUco homografi, X/Y ölçek), 4) kayıtlar.
 
 Hesaplar ``TaskRunner`` ile arka planda yapılır. Etkinleştirilen kayıt ``record_activated`` sinyaliyle ana
 pencereye gider; ana pencere kamera uyumunu (``check_match``) denetler.
@@ -35,7 +36,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from calibration.charuco import DICTIONARIES, BoardSpec, calibrate_charuco, write_board_pdf
 from calibration.intrinsics import IntrinsicCalibration, calibrate
+from calibration.plane import PlaneCalibration, PlaneCalibrationError, calibrate_plane_from_image
 from calibration.record import CalibrationRecord, list_records
 from calibration.scale import ScaleFitError, fit_pin_regression
 from core.errors import ImageSaveError
@@ -46,10 +49,14 @@ from interface.task_runner import TaskRunner
 VIEW_ITEMS = (("Yan görünüş (dış çap)", "SIDE"), ("Uç kesit (yuvarlak)", "ROUND"))
 
 
-def _intrinsics_job(folder: str, pattern: tuple[int, int], square: float, model: str) -> dict[str, Any]:
+def _intrinsics_job(folder: str, pattern: tuple[int, int], square: float, model: str,
+                    charuco: dict | None = None) -> dict[str, Any]:
     files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in IMAGE_EXTS)
     imgs = [im for im in (read_image(p) for p in files) if im is not None]
-    calib, failed = calibrate(imgs, pattern, square, model=model)
+    if charuco is not None:
+        calib, failed = calibrate_charuco(imgs, BoardSpec.from_dict(charuco), model=model)
+    else:
+        calib, failed = calibrate(imgs, pattern, square, model=model)
     return {"calib": calib, "failed": [files[i].name for i in failed], "n_files": len(files)}
 
 
@@ -72,13 +79,15 @@ class CalibrationDialog(QDialog):
         self.undistort_provider: Callable[[], str | None] = lambda: None   # canlı akışta etkin düzeltmenin kaynağı
         self.active_id: str | None = None
         self._calib: IntrinsicCalibration | None = None
+        self._plane: PlaneCalibration | None = None
         self._runner = TaskRunner(self)
         self._runner.finished.connect(self._on_intrinsics_done)
 
         tabs = QTabWidget()
-        tabs.addTab(self._build_intrinsics(), "1. Mercek (satranç tahtası)")
+        tabs.addTab(self._build_intrinsics(), "1. Mercek (satranç / ChArUco)")
         tabs.addTab(self._build_pins(), "2. Ölçek (pimler)")
-        tabs.addTab(self._build_records(), "3. Kayıtlar")
+        tabs.addTab(self._build_plane(), "3. Düzlem (ChArUco)")
+        tabs.addTab(self._build_records(), "4. Kayıtlar")
         self.tabs = tabs
         lay = QVBoxLayout(self)
         lay.addWidget(tabs)
@@ -95,6 +104,11 @@ class CalibrationDialog(QDialog):
         row.addWidget(self.board_dir, 1)
         row.addWidget(b)
         f.addRow("Tahta görüntüleri:", row)
+        self.target = QComboBox()
+        self.target.addItem("Satranç tahtası", "SATRANC")
+        self.target.addItem("ChArUco (kısmi görünüşte de çalışır — önerilir)", "CHARUCO")
+        self.target.currentIndexChanged.connect(self._on_target_changed)
+        f.addRow("Hedef:", self.target)
         self.cols = QSpinBox()
         self.cols.setRange(3, 30)
         self.cols.setValue(9)
@@ -106,13 +120,31 @@ class CalibrationDialog(QDialog):
         pr.addWidget(QLabel("×"))
         pr.addWidget(self.rows)
         pr.addStretch(1)
-        f.addRow("İç köşe sayısı (sütun × satır):", pr)
+        self.pattern_label = QLabel("İç köşe sayısı (sütun × satır):")
+        f.addRow(self.pattern_label, pr)
         self.square = QDoubleSpinBox()
         self.square.setRange(1.0, 100.0)
         self.square.setDecimals(3)
         self.square.setValue(10.0)
         self.square.setSuffix(" mm")
         f.addRow("Kare kenarı (kumpasla ölçün):", self.square)
+        self.marker = QDoubleSpinBox()
+        self.marker.setRange(0.5, 99.0)
+        self.marker.setDecimals(3)
+        self.marker.setValue(7.5)
+        self.marker.setSuffix(" mm")
+        self.dictionary = QComboBox()
+        for d in DICTIONARIES:
+            self.dictionary.addItem(d, d)
+        self.dictionary.setCurrentText("DICT_5X5_100")
+        mr = QHBoxLayout()
+        mr.addWidget(self.marker)
+        mr.addWidget(self.dictionary)
+        self.pdf_btn = QPushButton("Tahta PDF'i oluştur…")
+        self.pdf_btn.clicked.connect(self.export_board_pdf)
+        mr.addWidget(self.pdf_btn)
+        self.marker_label = QLabel("ChArUco işaretçi kenarı / sözlük:")
+        f.addRow(self.marker_label, mr)
         self.model = QComboBox()
         self.model.addItem("Tam model (k1 k2 p1 p2 k3)", "k1k2p1p2k3")
         self.model.addItem("Basit model (k1 k2) — az görüntüde", "k1k2")
@@ -136,7 +168,41 @@ class CalibrationDialog(QDialog):
                                  "Otomatik odak kapalı olmalı.")
         f.addRow(self.ic_out)
         self._update_board_count()
+        self._on_target_changed()
         return w
+
+    def _on_target_changed(self, _i: int = 0) -> None:
+        ch = self.target.currentData() == "CHARUCO"
+        self.pattern_label.setText("Kare sayısı (sütun × satır):" if ch else "İç köşe sayısı (sütun × satır):")
+        for wdg in (self.marker, self.dictionary, self.pdf_btn, self.marker_label):
+            wdg.setEnabled(ch)
+
+    def board_spec(self) -> BoardSpec:
+        """Formdaki ChArUco tahta tanımı (sütun/satır = kare sayısı)."""
+        return BoardSpec(self.cols.value(), self.rows.value(), self.square.value(), self.marker.value(),
+                         self.dictionary.currentData())
+
+    def export_board_pdf(self, path: str | Path | None = None) -> Path | None:
+        try:
+            spec = self.board_spec()
+        except ValueError as exc:
+            self.ic_out.setPlainText(f"Tahta tanımı geçersiz: {exc}")
+            return None
+        if path is None:
+            name, _ = QFileDialog.getSaveFileName(self, "ChArUco tahtası", str(self.cal_dir / "charuco_tahta.pdf"),
+                                                  "PDF (*.pdf)")
+            if not name:
+                return None
+            path = name
+        try:
+            out = write_board_pdf(spec, path)
+        except (OSError, ValueError) as exc:
+            self.ic_out.setPlainText(f"PDF oluşturulamadı: {exc}")
+            return None
+        self.ic_out.setPlainText(f"Tahta PDF'i: {out}\n%100 / gerçek boyutta yazdırın, 100 mm kontrol çizgisini ve "
+                                 "bir kare kenarını kumpasla ölçün; ölçtüğünüz kare kenarını yukarıya girin.")
+        self.log.emit(f"ChArUco tahta PDF'i oluşturuldu: {out}")
+        return out
 
     def _pick_dir(self, edit: QLineEdit) -> None:
         d = QFileDialog.getExistingDirectory(self, "Klasör seç", edit.text())
@@ -175,8 +241,16 @@ class CalibrationDialog(QDialog):
             return False
         self.calc_btn.setEnabled(False)
         self.ic_out.setPlainText("Hesaplanıyor…")
+        charuco = None
+        if self.target.currentData() == "CHARUCO":
+            try:
+                charuco = self.board_spec().as_dict()
+            except ValueError as exc:
+                self.calc_btn.setEnabled(True)
+                self.ic_out.setPlainText(f"Tahta tanımı geçersiz: {exc}")
+                return False
         return self._runner.start(_intrinsics_job, self.board_dir.text(), (self.cols.value(), self.rows.value()),
-                                  self.square.value(), self.model.currentData())
+                                  self.square.value(), self.model.currentData(), charuco)
 
     def _on_intrinsics_done(self, res: dict | None, err: str) -> None:
         self.calc_btn.setEnabled(True)
@@ -188,7 +262,8 @@ class CalibrationDialog(QDialog):
         c: IntrinsicCalibration = res["calib"]
         self._calib = c
         self.save_ic_btn.setEnabled(c.quality != "RED")
-        lines = [f"Kalite: {c.quality}  (RMS {c.rms_px:.3f} px, kapsama %{c.coverage * 100:.0f}, "
+        lines = [f"Hedef: {'ChArUco' if c.target == 'CHARUCO' else 'satranç tahtası'}",
+                 f"Kalite: {c.quality}  (RMS {c.rms_px:.3f} px, kapsama %{c.coverage * 100:.0f}, "
                  f"{c.n_views}/{res['n_files']} görüntü kullanıldı)",
                  f"fx = {c.K[0, 0]:.1f} px, fy = {c.K[1, 1]:.1f} px, merkez = ({c.K[0, 2]:.1f}, {c.K[1, 2]:.1f})",
                  "Bozulma: " + ", ".join(f"{v:+.4f}" for v in c.dist_coeffs)]
@@ -373,15 +448,150 @@ class CalibrationDialog(QDialog):
                 "düzeltme durumunda yeniden ölçün. Kaydedilmedi.")
             return None
         view = self.view.currentData()
+        plane = None
+        if self._plane is not None and self.plane_view.currentData() == view:
+            if (self._plane.intrinsics is None) != (intr is None) or (
+                    intr is not None and self._plane.intrinsics.as_dict() != intr.as_dict()):
+                self.pin_out.appendPlainText("\nNot: düzlem kalibrasyonu başka mercek kalibrasyonuyla yapılmış; "
+                                             "kayda eklenmedi.")
+            else:
+                plane = self._plane
         rec = CalibrationRecord(CalibrationRecord.new_id(view), view, cam, reg, intr,
-                                self.distance.value() or None, self.operator.text(), self.instrument.text())
+                                self.distance.value() or None, self.operator.text(), self.instrument.text(),
+                                plane=plane)
         p = rec.save(self.cal_dir)
         self.log.emit(f"Kalibrasyon kaydedildi: {p.name}")
         self.reload_records()
         self.record_activated.emit(rec)            # ana pencere uyumu denetleyip set_active() çağırır
         return rec
 
-    # ------------------------------------------------------------ 3. kayıtlar
+    # ------------------------------------------------------------ 3. düzlem
+    def _build_plane(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        info = QLabel("ChArUco tahtasını kablonun ölçüleceği düzleme koyun. Yan görünüşte tahta, kablo EKSENİ "
+                      "yüksekliğinde olmalı (altına kablo yarıçapı kadar altlık). Tahta tanımı 1. sekmedeki "
+                      "ChArUco alanlarından alınır; mercek kalibrasyonu 2. sekmede seçilendir.")
+        info.setWordWrap(True)
+        v.addWidget(info)
+        f = QFormLayout()
+        self.plane_view = QComboBox()
+        for label, val in VIEW_ITEMS:
+            self.plane_view.addItem(label, val)
+        f.addRow("Görünüş:", self.plane_view)
+        v.addLayout(f)
+        hb = QHBoxLayout()
+        self.plane_live_btn = QPushButton("Canlı kareden hesapla")
+        self.plane_live_btn.clicked.connect(self.compute_plane_from_live)
+        self.plane_file_btn = QPushButton("Görüntü dosyasından…")
+        self.plane_file_btn.clicked.connect(lambda: self.compute_plane_from_file())
+        hb.addWidget(self.plane_live_btn)
+        hb.addWidget(self.plane_file_btn)
+        v.addLayout(hb)
+        self.plane_out = QPlainTextEdit()
+        self.plane_out.setReadOnly(True)
+        v.addWidget(self.plane_out, 1)
+        hb2 = QHBoxLayout()
+        self.plane_save_btn = QPushButton("Yalnız düzlemle kaydet ve etkinleştir")
+        self.plane_save_btn.setEnabled(False)
+        self.plane_save_btn.clicked.connect(self.save_plane_only)
+        hb2.addWidget(self.plane_save_btn)
+        v.addLayout(hb2)
+        note = QLabel("Pim regresyonu da yapılacaksa 2. sekmede \"Kaydet ve etkinleştir\" düzlemi de kayda ekler "
+                      "(çap pim regresyonuyla, iki nokta / X–Y ölçek düzlemle ölçülür).")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        return w
+
+    def _selected_intrinsics(self) -> IntrinsicCalibration | None:
+        d = self.ic_combo.currentData()
+        if not d:
+            return None
+        return IntrinsicCalibration.from_dict(json.loads(Path(d).read_text("utf-8")))
+
+    def compute_plane(self, image, source: str, undistorted: bool | None = None) -> PlaneCalibration | None:
+        """``undistorted``: kare mercek düzeltmeli mi? Verilmezse canlı akıştaki düzeltme durumundan çıkarılır."""
+        try:
+            spec = self.board_spec()
+            intr = self._selected_intrinsics()
+        except (ValueError, OSError, KeyError) as exc:
+            self.plane_out.setPlainText(f"Tahta tanımı / mercek kalibrasyonu okunamadı: {exc}")
+            return None
+        if undistorted is None:
+            active = self.undistort_provider() or ""
+            if intr is not None and active and active != self._ic_tag():
+                self.plane_out.setPlainText(f"Canlı görüntüde başka bir mercek düzeltmesi açık ({active}); seçili "
+                                            f"{self._ic_tag()}. Aynı düzeltmeyi seçin.")
+                return None
+            if intr is None and active:
+                self.plane_out.setPlainText("Canlı görüntü mercek düzeltmeli ama 2. sekmede mercek kalibrasyonu "
+                                            "seçili değil. Seçin veya düzeltmeyi kapatın.")
+                return None
+            undistorted = bool(active)
+        try:
+            pc = calibrate_plane_from_image(image, spec, intr, points_undistorted=undistorted)
+        except (PlaneCalibrationError, ValueError) as exc:
+            self._plane = None
+            self.plane_save_btn.setEnabled(False)
+            self.plane_out.setPlainText(f"Düzlem kalibrasyonu yapılamadı: {exc}")
+            return None
+        self._plane = pc
+        self.plane_save_btn.setEnabled(pc.quality != "RED")
+        lines = [f"Kaynak: {source}",
+                 f"Kalite: {pc.quality}  (artık {pc.rms_px:.3f} px = {pc.rms_mm * 1000:.1f} µm RMS, en büyük "
+                 f"{pc.max_mm * 1000:.1f} µm, {pc.n_points} köşe, kapsama %{pc.coverage * 100:.0f})",
+                 f"Ölçek (görüntü merkezi): X {pc.sx_mm_per_px * 1000:.3f} µm/px, Y {pc.sy_mm_per_px * 1000:.3f} µm/px "
+                 f"(fark %{pc.anisotropy * 100:+.2f}); eksenler arası açı {pc.axis_angle_deg:.2f}°",
+                 f"Eğiklik: {'iç kalibrasyon yok — hesaplanamadı' if pc.tilt_deg is None else f'{pc.tilt_deg:.2f}°'}"]
+        lines += [f"Uyarı: {x}" for x in pc.warnings]
+        if pc.quality == "RED":
+            lines.append("RED: kaydedilemez.")
+        self.plane_out.setPlainText("\n".join(lines))
+        return pc
+
+    def compute_plane_from_live(self) -> PlaneCalibration | None:
+        frame = self.frame_provider()
+        if frame is None:
+            self.plane_out.setPlainText("Canlı kare yok: kamerayı açın.")
+            return None
+        return self.compute_plane(frame, "canlı kare")
+
+    def compute_plane_from_file(self, path: str | Path | None = None,
+                                undistorted: bool = False) -> PlaneCalibration | None:
+        if path is None:
+            name, _ = QFileDialog.getOpenFileName(self, "Tahta görüntüsü", str(self.cal_dir),
+                                                  "Görüntü (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)")
+            if not name:
+                return None
+            path = name
+        img = read_image(Path(path))
+        if img is None:
+            self.plane_out.setPlainText(f"Görüntü okunamadı: {path}")
+            return None
+        return self.compute_plane(img, Path(path).name, undistorted)
+
+    def save_plane_only(self) -> CalibrationRecord | None:
+        if self._plane is None:
+            return None
+        cam = self.camera_provider()
+        if not cam:
+            self.plane_out.appendPlainText("\nKamera bilgisi yok: kamerayı açın (kayıt kamera ayarlarıyla saklanır).")
+            return None
+        if tuple(self._plane.image_size) != (cam.get("width"), cam.get("height")):
+            self.plane_out.appendPlainText(f"\nDüzlem {self._plane.image_size[0]}×{self._plane.image_size[1]} "
+                                           f"görüntüden; kamera {cam.get('width')}×{cam.get('height')}. Kaydedilmedi.")
+            return None
+        view = self.plane_view.currentData()
+        rec = CalibrationRecord(CalibrationRecord.new_id(view), view, cam, None, self._plane.intrinsics,
+                                self.distance.value() or None, self.operator.text(), self.instrument.text(),
+                                plane=self._plane)
+        p = rec.save(self.cal_dir)
+        self.log.emit(f"Düzlem kalibrasyonu kaydedildi: {p.name}")
+        self.reload_records()
+        self.record_activated.emit(rec)
+        return rec
+
+    # ------------------------------------------------------------ 4. kayıtlar
     def _build_records(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)

@@ -158,6 +158,7 @@ class MainWindow(QMainWindow):
         # CVA 1.0 Faz 1: kamera profilleri, dondurma, profil uygulama bekleyen ayarlar
         self.camera_profiles = ProfileStore(Path(config.paths.results_dir) / "kamera_profilleri.json")
         self._pending_profile: CameraProfile | None = None
+        self._pending_calibration_id: str | None = None   # v0.19: profille gelen kalibrasyon (ayarlar oturunca)
         self.frozen = False
         self.workspace = ProjectDB(config.paths.workspace_db_path())
 
@@ -481,6 +482,7 @@ class MainWindow(QMainWindow):
             m_meas.addAction(a)
         m_meas.addSeparator()
         m_meas.addAction("Kalibrasyon…", self.open_calibration)
+        m_meas.addAction("Manuel ölçüm (iki nokta)…", self.open_manual_measure)
         m_meas.addAction("Doğrulama sihirbazı (%90 hedefi, Gage R&R)…", self.open_validation)
         m_meas.addAction("SPC kontrol kartı (X̄–R, Cp/Cpk)…", self.open_spc)
         self.menu_meas = m_meas
@@ -1264,6 +1266,23 @@ class MainWindow(QMainWindow):
         self.calibration_dialog.raise_()
         return self.calibration_dialog
 
+    def open_manual_measure(self):
+        """Manuel iki nokta ölçüm penceresi (dondurulmuş kare, kalibrasyon geçerliyse mm)."""
+        from interface.manual_measure import ManualMeasureDialog
+
+        if getattr(self, "manual_dialog", None) is None:
+            d = ManualMeasureDialog(Path(self.config.paths.results_dir), parent=self)
+            d.frame_provider = lambda: self._last_frame
+            d.scale_provider = lambda: self.scale
+            d.validity_provider = lambda: self.calibration_validity
+            d.log.connect(self.log_event)
+            d.log.connect(lambda msg: self.workspace.log("MANUEL_OLCUM", msg))
+            self.manual_dialog = d
+        self.manual_dialog.grab_frame()
+        self.manual_dialog.show()
+        self.manual_dialog.raise_()
+        return self.manual_dialog
+
     def activate_calibration(self, rec: CalibrationRecord) -> bool:
         """Kaydı etkinleştir: kamera uyumu denetlenir; uyumsuzsa mm üretilmez (CALIBRATION_MISMATCH)."""
         if self._props is None:
@@ -1578,7 +1597,27 @@ class MainWindow(QMainWindow):
                 self.log_event(f"Profil '{prof.name}': {len(prof.properties)} ayar kameraya gönderildi "
                                "(her birinin sonucu ayrıca yazılır).")
 
+    def _try_pending_calibration(self) -> bool:
+        """Profille gelen kalibrasyonu, kamera ayarları kayıttakilerle eşleştiğinde etkinleştir."""
+        cid = self._pending_calibration_id
+        if not cid or self._props is None or self._pending_profile is not None:
+            return False
+        from calibration.record import list_records
+
+        rec = next((r for r in list_records(Path(self.config.paths.results_dir) / "kalibrasyon")
+                    if r.calibration_id == cid), None)
+        if rec is None:
+            self._pending_calibration_id = None
+            self.on_error("CALIBRATION_NOT_FOUND", f"Profildeki kalibrasyon kaydı bulunamadı: {cid}. mm üretilmez.")
+            return False
+        _st, diffs = check_match(rec, camera_dict(self._props))
+        if diffs:
+            return False                      # ayarlar henüz oturmadı; sonraki özellik güncellemesinde yeniden denenir
+        self._pending_calibration_id = None
+        return self.activate_calibration(rec)
+
     def on_closed(self) -> None:
+        self._pending_calibration_id = None
         self._props = None
         self._last_frame = None
         self.live_view.clear_image()
@@ -1949,6 +1988,7 @@ class MainWindow(QMainWindow):
         self._props = props
         self.camera_settings.update_properties(props)
         self._recheck_calibration()
+        self._try_pending_calibration()
         rows: list[tuple[str, str, str]] = [
             ("Kamera kimliği", props.camera_id, "Geçici (indeks tabanlı)"),
             ("Arka uç", props.backend_name, "Okundu"),
@@ -2078,14 +2118,17 @@ class MainWindow(QMainWindow):
         w, h = self.resolution_combo.currentData()
         try:
             prof = CameraProfile(name=name, camera_index=info.index, backend=info.backend, width=w, height=h,
-                                 properties=properties_from_readings(self._props), notes=notes)
+                                 properties=properties_from_readings(self._props), notes=notes,
+                                 calibration_id=(self.calibration_record.calibration_id
+                                                 if self.calibration_record is not None else ""))
             self.camera_profiles.save(prof)
         except (ProfileError, OSError) as exc:
             self.on_error("PROFILE_SAVE_FAILED", f"Kamera profili kaydedilemedi: {exc}")
             return None
         self._reload_profiles()
         self.camera_settings.profile_combo.setCurrentText(name)
-        self.log_event(f"Kamera profili kaydedildi: {name} ({len(prof.properties)} ayar).")
+        self.log_event(f"Kamera profili kaydedildi: {name} ({len(prof.properties)} ayar"
+                       + (f", kalibrasyon {prof.calibration_id}" if prof.calibration_id else ", kalibrasyonsuz") + ").")
         return prof
 
     def apply_camera_profile(self, name: str) -> bool:
@@ -2098,6 +2141,10 @@ class MainWindow(QMainWindow):
             self.on_error("PROFILE_NOT_FOUND", f"Kamera profili bulunamadı: {name}")
             return False
         self._pending_profile = prof
+        self._pending_calibration_id = prof.calibration_id or None
+        if prof.calibration_id and self.calibration_record is not None \
+                and self.calibration_record.calibration_id != prof.calibration_id:
+            self.clear_calibration(f"profil '{name}' başka kalibrasyon kullanıyor")
         self._hide_banner()
         self._set_state(UiState.BUSY)
         self.log_event(f"Profil '{name}' uygulanıyor: kamera {prof.backend}:{prof.camera_index} açılıyor…")

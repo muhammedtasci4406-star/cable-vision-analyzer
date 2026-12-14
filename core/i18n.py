@@ -188,6 +188,21 @@ EN: dict[str, str] = {
     "Dondurmayı Kaldır": "Unfreeze",
     "Analiz: —": "Analysis: —",
     "Kamera açık değil.": "Camera is not open.",
+    # CVA 1.0 Faz 2: metroloji
+    "Manuel Ölçüm (kısmi)": "Manual Measurement (partial)",
+    "Kalibrasyon": "Calibration",
+    "Manuel ölçüm (iki nokta)…": "Manual measurement (two points)…",
+    "1. Mercek (satranç / ChArUco)": "1. Lens (chessboard / ChArUco)",
+    "2. Ölçek (pimler)": "2. Scale (pins)",
+    "3. Düzlem (ChArUco)": "3. Plane (ChArUco)",
+    "4. Kayıtlar": "4. Records",
+    "Tahta PDF'i oluştur…": "Create board PDF…",
+    "Canlı kareden hesapla": "Compute from live frame",
+    "Görüntü dosyasından…": "From image file…",
+    "Yalnız düzlemle kaydet ve etkinleştir": "Save and activate (plane only)",
+    "Kareyi al (dondur)": "Grab frame (freeze)",
+    "Kenara yapıştır (alt piksel)": "Snap to edge (sub-pixel)",
+    "Noktaları temizle": "Clear points",
 }
 
 TR: dict[str, str] = {v: k for k, v in EN.items() if v != k}

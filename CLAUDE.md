@@ -155,3 +155,18 @@
 - Önce/sonra: `python -m tools.benchmark_measurement_core --tohum 5 --md çıktı.md` (SENTETİK; gerçek
   doğruluk diye sunma). `tests/unit/test_v18_measurement_core.py` yeni çekirdeğin eskiden kötü olmadığını denetler.
 - Canlı karede çekirdek maliyeti ≈ +20 ms (640×480, iki çember). Işın döngüsünü Python'a geri çevirme.
+
+## v0.19 (14.12.2026): CVA 1.0 Faz 2 (metroloji)
+- `calibration/charuco.py` (BoardSpec, PDF, detect, calibrate_charuco), `calibration/plane.py`
+  (PlaneCalibration: homografi, X/Y ölçek, eğiklik, kapsama, `distance_mm`). Düzlem homografisi MERCEK
+  DÜZELTİLMİŞ piksel koordinatlarında tanımlıdır (canlı kare kayıtta iç kalibrasyon varsa zaten düzeltilir);
+  ölçüm yolunda ikinci kez düzeltme yapma. Thresholds piksel cinsinden (RMS_GOOD_PX/RMS_MAX_PX).
+- `CalibrationRecord`: regression VEYA plane zorunlu; method PIN_REGRESSION / +PLANE / PLANE_HOMOGRAPHY;
+  format_version 2. `calibration/validity.py` assess → YOK/GECERSIZ/UYARI/GECERLI; MainWindow
+  `activate_calibration` GECERSIZ'i reddeder (CALIBRATION_INVALID). Bu kapıyı gevşetme.
+- `uncertainty/engine.py` GUM bütçesi (olcek, kenar, mercek, perspektif, konum); bilinmeyen bileşen 0 sayılmaz,
+  "eksik" notu yazılır. AI güveni belirsizliğe girmez.
+- `measurement/roundness.py` (ISO 1101; filtre YOK — ISO 12181 süzgeci uygulanmadı), `measurement/diameter_profile.py`
+  (Theil–Sen ile aykırı kesit), `measurement/manual.py` + `interface/manual_measure.py`.
+- Kesit dış kılıfı iki basamaklı ESF (`fit_esf2_batch`) — vektörel kalmalı.
+- Testler: `tests/unit/test_v19_metrology.py`, `tests/integration/test_v19_faz2_ui.py` (görüntüler SENTETİK).

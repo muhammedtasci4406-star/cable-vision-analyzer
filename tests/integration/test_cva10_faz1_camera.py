@@ -244,6 +244,6 @@ def test_go_to_page_navigates_and_never_fakes_planned(qtbot, window, monkeypatch
     assert win.go_to_page("history") == "VAR" and win.bottom_tabs.currentIndex() == 2
     assert win.go_to_page("quality") == "KISMI" and win.tabs.currentIndex() == 4
     idx = win.tabs.currentIndex()
-    assert win.go_to_page("manual") == "PLANLI"
+    assert win.go_to_page("dashboard") == "PLANLI"          # v0.19: manuel ölçüm artık KISMI (Faz 2)
     assert win.tabs.currentIndex() == idx and shown and "henüz yok" in shown[-1][1]
     assert len(win.page_actions) == 13

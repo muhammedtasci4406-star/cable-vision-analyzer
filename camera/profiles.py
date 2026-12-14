@@ -50,6 +50,9 @@ class CameraProfile:
     properties: dict[str, float] = field(default_factory=dict)
     notes: str = ""
     created: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec="seconds"))
+    # v0.19 (Faz 2): profil uygulanınca etkinleştirilecek kalibrasyon kaydı ("" = yok). Kayıt, kamera ayarları
+    # kayıttakilerle eşleşince (check_match) etkinleşir; eşleşmezse mm üretilmez.
+    calibration_id: str = ""
 
     def __post_init__(self) -> None:
         if not self.name.strip():
@@ -70,7 +73,8 @@ class CameraProfile:
             return cls(name=str(d["name"]), camera_index=int(d["camera_index"]), backend=str(d["backend"]),
                        width=int(d.get("width", -1)), height=int(d.get("height", -1)),
                        properties={str(k): float(v) for k, v in (d.get("properties") or {}).items()},
-                       notes=str(d.get("notes", "")), created=str(d.get("created", "")))
+                       notes=str(d.get("notes", "")), created=str(d.get("created", "")),
+                       calibration_id=str(d.get("calibration_id") or ""))
         except (KeyError, TypeError, ValueError) as exc:
             raise ProfileError(f"Profil kaydı bozuk: {exc}") from exc
 
