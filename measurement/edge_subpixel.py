@@ -325,10 +325,110 @@ def fit_esf_batch(S: np.ndarray, V: np.ndarray, W: np.ndarray, s0_guess: np.ndar
             "ok": ok, "lo_s": smin, "hi_s": smax}
 
 
+def fit_esf2_batch(S: np.ndarray, V: np.ndarray, W: np.ndarray, s0_guess: np.ndarray, s1_guess: np.ndarray,
+                   sigma_guess: float = 1.5, max_iter: int = 60, min_contrast: float = 5.0) -> dict[str, np.ndarray]:
+    """İki basamaklı ESF: v = a + b·Φ((s−s0)/σ) + c·Φ((s−s1)/σ), ortak σ (aynı optik bulanıklık).
+
+    İnce bir katmanın (ör. kesitte dış kılıf halkası) iki kenarı birbirine 2σ'dan yakınsa tek basamak modeli
+    kayar; bu model iki kenarı birlikte çözer. ``s0`` ölçülmek istenen (ana) kenar, ``s1`` komşu kenardır.
+    Dönüş: ``s0, s1, sigma, b, c, rms, u_s0, ok``.
+    """
+    S = np.asarray(S, dtype=np.float64)
+    W = np.asarray(W, dtype=bool) & np.isfinite(V) & np.isfinite(S)
+    V = np.where(W, V, 0.0).astype(np.float64)
+    n, m = V.shape
+    w = W.astype(np.float64)
+    cnt = w.sum(axis=1)
+    smin = np.where(W, S, np.inf).min(axis=1)
+    smax = np.where(W, S, -np.inf).max(axis=1)
+    s0g = np.asarray(s0_guess, dtype=np.float64)
+    s1g = np.asarray(s1_guess, dtype=np.float64)
+    sg = max(float(sigma_guess), 0.3)
+
+    # Başlangıç seviyeleri: konum sabitken model a, b, c'de doğrusaldır → en küçük kareler
+    def lin_init():
+        Z0 = norm_cdf((S - s0g[:, None]) / sg)
+        Z1 = norm_cdf((S - s1g[:, None]) / sg)
+        A = np.stack([np.ones_like(S), Z0, Z1], axis=2) * w[:, :, None]
+        At = A.transpose(0, 2, 1)
+        H = At @ A + 1e-9 * np.eye(3)[None]
+        return np.linalg.solve(H, (At @ (V * w)[:, :, None]))[:, :, 0]
+
+    abc = lin_init()
+    ok0 = (cnt >= 10) & np.all(np.isfinite(abc), axis=1) & (np.abs(abc[:, 1]) >= min_contrast)
+    p = np.column_stack([abc, s0g, s1g, np.full(n, sg)])
+    p[~ok0] = np.array([0.0, 1.0, 0.0, 0.0, -1.0, 1.0])
+    span = np.where(ok0, smax - smin, 1.0)
+    inner = s1g < s0g
+
+    def resid(q):
+        z0 = (S - q[:, 3:4]) / q[:, 5:6]
+        z1 = (S - q[:, 4:5]) / q[:, 5:6]
+        P0, P1 = norm_cdf(z0), norm_cdf(z1)
+        return (V - (q[:, 0:1] + q[:, 1:2] * P0 + q[:, 2:3] * P1)) * w, z0, z1, P0, P1
+
+    def jac(q, z0, z1, P0, P1):
+        f0 = INV_SQRT_2PI * np.exp(-0.5 * z0 * z0)
+        f1 = INV_SQRT_2PI * np.exp(-0.5 * z1 * z1)
+        sgm = q[:, 5:6]
+        J = np.stack([np.ones_like(z0), P0, P1, -q[:, 1:2] * f0 / sgm, -q[:, 2:3] * f1 / sgm,
+                      -(q[:, 1:2] * f0 * z0 + q[:, 2:3] * f1 * z1) / sgm], axis=2)
+        return J * w[:, :, None]
+
+    r, z0, z1, P0, P1 = resid(p)
+    cost = (r * r).sum(axis=1)
+    lam = np.full(n, 1e-3)
+    eye = np.eye(6)[None]
+    for _ in range(max_iter):
+        J = jac(p, z0, z1, P0, P1)
+        Jt = J.transpose(0, 2, 1)
+        g = (Jt @ r[:, :, None])[:, :, 0]
+        H = Jt @ J
+        D = np.einsum("nkk->nk", H)[:, :, None] * eye
+        A = H + lam[:, None, None] * (D + 1e-9 * eye)
+        A[~ok0] = eye[0]
+        try:
+            step = np.linalg.solve(A, g[:, :, None])[:, :, 0]
+        except np.linalg.LinAlgError:
+            break
+        q = p + step
+        q[:, 5] = np.clip(q[:, 5], 0.2, span)
+        # komşu kenar ana kenarın başlangıçtaki tarafında ve pencere içinde kalır (yer değiştirme/kaçma olmaz)
+        q[:, 4] = np.where(inner, np.clip(q[:, 4], smin, q[:, 3] - 0.5), np.clip(q[:, 4], q[:, 3] + 0.5, smax))
+        rq, a0, a1, b0, b1 = resid(q)
+        cq = (rq * rq).sum(axis=1)
+        acc = ok0 & np.isfinite(cq) & (cq <= cost)
+        p = np.where(acc[:, None], q, p)
+        r = np.where(acc[:, None], rq, r)
+        z0, z1 = np.where(acc[:, None], a0, z0), np.where(acc[:, None], a1, z1)
+        P0, P1 = np.where(acc[:, None], b0, P0), np.where(acc[:, None], b1, P1)
+        cost = np.where(acc, cq, cost)
+        lam = np.where(acc, np.maximum(lam / 10.0, 1e-12), np.minimum(lam * 10.0, 1e12))
+        if np.all(~ok0 | ((np.abs(step[:, 3]) < 1e-6) & (np.abs(step[:, 4]) < 1e-6)) | (lam >= 1e12)):
+            break
+    J = jac(p, z0, z1, P0, P1)
+    H = J.transpose(0, 2, 1) @ J
+    u = np.full(n, np.nan)
+    dof = cnt - 6
+    good = ok0 & (dof > 0)
+    if good.any():
+        Hg = H[good]
+        inv = np.full_like(Hg, np.nan)
+        det_ok = np.abs(np.linalg.det(Hg)) > 1e-300
+        if det_ok.any():
+            inv[det_ok] = np.linalg.inv(Hg[det_ok])
+        u[good] = np.sqrt(np.clip((cost[good] / dof[good]) * inv[:, 3, 3], 0.0, None))
+    rms = np.sqrt(cost / np.maximum(cnt, 1))
+    sep = np.abs(p[:, 3] - p[:, 4])
+    ok = (ok0 & np.all(np.isfinite(p), axis=1) & (p[:, 3] >= smin) & (p[:, 3] <= smax)
+          & (np.abs(p[:, 1]) >= min_contrast) & (sep >= 0.5) & (np.abs(p[:, 1]) >= np.abs(p[:, 2])))
+    return {"s0": p[:, 3], "s1": p[:, 4], "sigma": np.abs(p[:, 5]), "b": p[:, 1], "c": p[:, 2], "rms": rms,
+            "u_s0": u, "ok": ok}
+
 def refine_radial_edges(gray_f: np.ndarray, cx: float, cy: float, radii_guess: np.ndarray, angles: np.ndarray,
                         half_window: float = 6.0, step: float = 0.25, sigma_guess: float = 1.5,
-                        min_contrast: float = 5.0, isolate: bool = True, max_rms: float | None = None
-                        ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+                        min_contrast: float = 5.0, isolate: bool = True, max_rms: float | None = None,
+                        neighbour_side: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Her ışında kaba kenar yarıçapı çevresinde ESF uydurur (tüm ışınlar tek seferde, vektörel).
 
     Dönüş: (yarıçap, sigma, u_yarıçap, ok maskesi) — başarısız ışınlarda NaN.
@@ -336,6 +436,8 @@ def refine_radial_edges(gray_f: np.ndarray, cx: float, cy: float, radii_guess: n
     ``isolate``: pencere komşu bir kenara (ör. ince kılıfın iç kenarı) uzanıyorsa, iki kenar arasındaki
     gradyan vadisinde kesilir; kesilen pencerede kenarın bir yanında 2σ'dan az yer kalırsa ışın atılır.
     ``max_rms``: verilirse, artığı bundan büyük olan (tek basamak modeline uymayan) ışınlar atılır.
+    ``neighbour_side``: −1 (içeride) / +1 (dışarıda) bilinen bir komşu kenar varsa (ince katman), o ışınlarda
+    iki basamaklı model (:func:`fit_esf2_batch`) de denenir; artığı belirgin biçimde küçükse o kullanılır.
     """
     import cv2
 
@@ -355,15 +457,17 @@ def refine_radial_edges(gray_f: np.ndarray, cx: float, cy: float, radii_guess: n
     prof = cv2.remap(np.asarray(gray_f, dtype=np.float32), mx, my, cv2.INTER_LINEAR,
                      borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan).astype(np.float64)
     m = len(offs)
-    W = (R > 0) & np.isfinite(r0)[:, None] & np.isfinite(prof)
+    W_all = (R > 0) & np.isfinite(r0)[:, None] & np.isfinite(prof)
+    W = W_all.copy()
     lo = np.zeros(n, dtype=np.int64)
     hi = np.full(n, m, dtype=np.int64)
+    idx = np.arange(m)[None, :]
     if isolate:
         lo, hi = isolate_edge_windows(np.where(W, prof, np.nan), np.full(n, int(np.argmin(np.abs(offs)))),
                                       smooth=int(round(max(sigma_guess, 1.0) / step)))
-        idx = np.arange(m)[None, :]
         W &= (idx >= lo[:, None]) & (idx < hi[:, None])
-    fit = fit_esf_batch(R, prof, W, np.where(np.isfinite(r0), r0, 0.0), sigma_guess, min_contrast=min_contrast)
+    s0g = np.where(np.isfinite(r0), r0, 0.0)
+    fit = fit_esf_batch(R, prof, W, s0g, sigma_guess, min_contrast=min_contrast)
     good = fit["ok"].copy()
     truncated = (lo > 0) | (hi < m)
     room = np.minimum(fit["s0"] - fit["lo_s"], fit["hi_s"] - fit["s0"])
@@ -371,9 +475,26 @@ def refine_radial_edges(gray_f: np.ndarray, cx: float, cy: float, radii_guess: n
     good &= ~(truncated & (room < CROWDED_ROOM_SIGMA * fit["sigma"]))
     if max_rms is not None:
         good &= fit["rms"] <= max_rms      # profil tek kenar değil (iç içe iki basamak, yansıma, leke)
-    out_r[good] = fit["s0"][good]
-    out_s[good] = fit["sigma"][good]
-    out_u[good] = fit["u_s0"][good]
+    r_s0, r_sig, r_u = fit["s0"].copy(), fit["sigma"].copy(), fit["u_s0"].copy()
+    if neighbour_side in (-1, 1):
+        # Komşu kenarın ilk tahmini: kesilen tarafta en güçlü gradyan; kesilmediyse 2σ ötesi
+        side_cut = lo > 0 if neighbour_side < 0 else hi < m
+        G = np.abs(np.gradient(np.where(W_all, prof, 0.0), axis=1))
+        beyond = (idx < lo[:, None]) if neighbour_side < 0 else (idx >= hi[:, None])
+        k_peak = np.argmax(np.where(beyond, G, -np.inf), axis=1)
+        s1g = np.where(side_cut, R[np.arange(n), k_peak], s0g + neighbour_side * 2.5 * max(sigma_guess, 1.0))
+        f2 = fit_esf2_batch(R, prof, W_all, s0g, s1g, sigma_guess, min_contrast=min_contrast)
+        sep_ok = np.abs(f2["s0"] - f2["s1"]) >= np.maximum(1.0, 0.5 * f2["sigma"])
+        use2 = f2["ok"] & sep_ok & (~good | (f2["rms"] < 0.8 * fit["rms"]))
+        if max_rms is not None:
+            use2 &= f2["rms"] <= max_rms
+        r_s0 = np.where(use2, f2["s0"], r_s0)
+        r_sig = np.where(use2, f2["sigma"], r_sig)
+        r_u = np.where(use2, f2["u_s0"], r_u)
+        good |= use2
+    out_r[good] = r_s0[good]
+    out_s[good] = r_sig[good]
+    out_u[good] = r_u[good]
     return out_r, out_s, out_u, good
 
 
@@ -389,6 +510,9 @@ class RefinedCircle:
     n_rays: int
     fit_method: str
     curvature_applied: bool
+    # ESF kenar noktaları (x, y), eğrilik düzeltmesi radyal olarak uygulanmış; biçim/dairesellik için
+    edge_points: tuple[tuple[float, float], ...] = ()
+    edge_model: str = "esf"          # esf | esf+komsu (iki basamaklı model kullanılan ışın varsa)
 
     @property
     def diameter(self) -> float:
@@ -401,16 +525,19 @@ class RefinedCircle:
     def as_dict(self) -> dict:
         return {"cx": self.cx, "cy": self.cy, "r": self.r, "r50": self.r50, "sigma_px": self.sigma,
                 "u_r": self.u_r, "n_ok": self.n_ok, "n_rays": self.n_rays, "fit_method": self.fit_method,
-                "curvature_applied": self.curvature_applied}
+                "curvature_applied": self.curvature_applied, "n_edge_points": len(self.edge_points),
+                "edge_model": self.edge_model}
 
 
 def refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, n_rays: int = 90,
                   half_window: float | None = None, min_ok_fraction: float = 0.4, passes: int = 2,
-                  min_contrast: float = 5.0) -> RefinedCircle | None:
+                  min_contrast: float = 5.0, neighbour_side: int = 0) -> RefinedCircle | None:
     """Kaba çemberi (cx, cy, r) ESF kenarları + geometrik çember uydurma + eğrilik düzeltmesiyle iyileştirir.
 
     Başarısızsa (yeterli ışında kenar yoksa, uydurma yakınsamazsa) ``None`` döner; çağıran eski sonucu korur.
     ``half_window``: ışın boyunca arama yarı genişliği (px). Verilmezse min(6, 0.35·r); ikinci geçişte 4σ ile sınırlıdır.
+    ``neighbour_side``: kenarın hemen içinde (−1) / dışında (+1) ince bir katmanın ikinci kenarı varsa
+    (ör. kesitte dış kılıf halkası) iki basamaklı ESF de denenir (:func:`refine_radial_edges`).
     """
     from measurement.circle_fit import CircleFitError, fit_circle
 
@@ -428,7 +555,7 @@ def refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, n_rays: in
     for _ in range(max(1, passes)):
         rr, sg, _uu, ok = refine_radial_edges(gray_f, cx, cy, np.full(n_rays, r), angles, half_window=win,
                                               sigma_guess=sig or 1.5, min_contrast=min_contrast,
-                                              max_rms=max_rms)
+                                              max_rms=max_rms, neighbour_side=neighbour_side)
         n_ok = int(ok.sum())
         if n_ok < max(8, int(min_ok_fraction * n_rays)):
             return None
@@ -442,4 +569,10 @@ def refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, n_rays: in
         win = min(max(4.0 * sig, 3.0), 0.35 * r) if half_window is None else win
     assert fit is not None and sig is not None
     rc = curvature_corrected_radius(fit.r, sig)
-    return RefinedCircle(fit.cx, fit.cy, rc, fit.r, sig, fit.u_r, n_ok, n_rays, fit.method, rc != fit.r)
+    # son geçişin kenar noktaları, uydurulan merkezden radyal yönde eğrilik düzeltmesi kadar kaydırılır
+    d = pts - np.array([fit.cx, fit.cy])
+    dn = d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None]
+    shifted = pts + dn * (rc - fit.r)
+    pts_out = tuple((float(x), float(y)) for x, y in shifted)
+    return RefinedCircle(fit.cx, fit.cy, rc, fit.r, sig, fit.u_r, n_ok, n_rays, fit.method, rc != fit.r,
+                         pts_out, "esf+komsu" if neighbour_side else "esf")

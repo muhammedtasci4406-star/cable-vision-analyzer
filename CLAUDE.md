@@ -150,8 +150,8 @@
   ayırma, gürültü tabanlı ışın eleme, eğrilik düzeltmesi R≈r50+σ²/2r50), `measurement/circle_fit.py`
   (Kåsa/Taubin/geometrik LM/RANSAC, kovaryans belirsizliği). Canlı uç kesit, yan görünüş, kesit damar ve
   iletken çapları bunu kullanır; `live_diameter.USE_ESF_EDGES` ile kapatılabilir.
-- Kesit DIŞ kılıf çapı bilerek eski yöntemde (`cross_section.analysis.REFINE_OUTER_JACKET = False`):
-  ince kılıf halkası tek basamak modeline uymuyor, sentetikte daha kötü ölçtü. Çift kenarlı model gelmeden açma.
+- Kesit DIŞ kılıf çapı: ince halka = iki basamak; v0.19 iki basamaklı ESF (`neighbour_side=-1`) ile ölçülür
+  (tek basamak modeli bu halkada sentetikte kötüydü; iki basamaklı modeli kaldırma).
 - Önce/sonra: `python -m tools.benchmark_measurement_core --tohum 5 --md çıktı.md` (SENTETİK; gerçek
   doğruluk diye sunma). `tests/unit/test_v18_measurement_core.py` yeni çekirdeğin eskiden kötü olmadığını denetler.
 - Canlı karede çekirdek maliyeti ≈ +20 ms (640×480, iki çember). Işın döngüsünü Python'a geri çevirme.

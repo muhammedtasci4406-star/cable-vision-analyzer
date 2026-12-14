@@ -175,15 +175,14 @@ def _to_unit(px_value: float | None, u_px: float | None, k: float | None, scale_
 
 METHOD_V2 = "kesit_esf_lm_egrilik_v2"
 # Dış kılıf kesitte ince bir halkadır: dış kenarın hemen içinde ikinci bir basamak (kılıf → dolgu/damar) var.
-# Tek basamaklı ESF modeli bunu ayıramıyor; sentetik karşılaştırmada (tools/benchmark_measurement_core.py)
-# dış çapı v0.17 yönteminden KÖTÜ ölçtü (σ=4 px: +0.7 → +2.1 px). Bu yüzden kesit dış çapı v0.17 yöntemiyle
-# kalır; çift kenarlı (iki basamaklı) ESF modeli eklendiğinde açılacak. Damar ve iletken çapları çekirdeği kullanır.
-REFINE_OUTER_JACKET = False
+# v0.18'de tek basamaklı ESF bunu ayıramadığı için kapalıydı (σ=4 px: +0.7 → +2.1 px). v0.19 (Faz 2): içeride
+# komşu kenar bilgisiyle iki basamaklı ESF denenir; sentetikte σ=4 px'te +0.69 → +0.08 px (benchmark aracı).
+REFINE_OUTER_JACKET = True
 
 
-def _refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float):
+def _refine_circle(gray_f: np.ndarray, cx: float, cy: float, r: float, neighbour_side: int = 0):
     """Ölçüm çekirdeğiyle iyileştirme; tutarsızsa (yarıçap %5 / 2 px'ten fazla kayarsa) None → eski sonuç kalır."""
-    ref = refine_circle(gray_f, cx, cy, r, n_rays=90)
+    ref = refine_circle(gray_f, cx, cy, r, n_rays=90, neighbour_side=neighbour_side)
     if ref is None or abs(ref.r50 - r) > max(2.0, 0.05 * r) or math.hypot(ref.cx - cx, ref.cy - cy) > 0.1 * r:
         return None
     return ref
@@ -300,7 +299,7 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
     gray_f = gray.astype(np.float32)
     od_u = _fit_u(outer.outer)
     od_method = method
-    ref = _refine_circle(gray_f, cx, cy, R) if REFINE_OUTER_JACKET else None
+    ref = _refine_circle(gray_f, cx, cy, R, neighbour_side=-1) if REFINE_OUTER_JACKET else None
     if ref is not None:
         cx, cy, R = ref.cx, ref.cy, ref.r
         D = 2 * R
