@@ -1,5 +1,5 @@
 @echo off
-rem Cable Vision Analyzer - Windows baslatici (v0.24)
+rem Cable Vision Analyzer - Windows baslatici (v0.25)
 rem Ilk calistirmada .venv sanal ortamini kurar, paketleri SABIT surumlerle (requirements-lock.txt) yukler,
 rem sonra programi acar. Sistemdeki baska Python paketleri (ornegin opencv-python) bu ortami etkilemez.
 rem Ornekler:

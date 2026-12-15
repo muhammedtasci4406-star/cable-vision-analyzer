@@ -11,6 +11,11 @@ CSV'leri üretir; böylece uygulamada yapılan ölçümler doğrudan raporlanabi
 v0.23 (Faz 6): dosya veritabanı açılmadan önce ``database.migrate.upgrade`` çalışır (Alembic şema sürümü;
 eski veritabanı yedeklenip damgalanır). ``SCHEMA`` her zaman en son sürümle aynı tutulur (bellek içi
 veritabanı ve yeni dosya için); şema değişikliği yalnız yeni bir Alembic sürümüyle yapılır.
+
+v0.25: YAZMA işlemleri (proje/numune/oturum/referans/ölçüm oluşturma, ölçüm silme, numune düzenleme, denetim
+kaydı) SQLAlchemy ORM (``database.models``) ile yapılır. ORM, ``self.conn`` ile AYNI sqlite3 bağlantısını kullanır
+(``StaticPool``): bellek içi veritabanı da çalışır, ham okuma sorguları değişmeden kalır. Ölçüm (veya referans,
+numune, silme) ile onun denetim kaydı TEK işlemde (transaction) yazılır: biri başarısızsa ikisi de geri alınır.
 """
 
 from __future__ import annotations
@@ -22,6 +27,13 @@ import os
 import sqlite3
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session as OrmSession
+from sqlalchemy.pool import StaticPool
+
+from database.models import Audit, Measurement, Project, Reference, Sample
+from database.models import Session as SessionRow
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS project (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, created TEXT, notes TEXT);
@@ -76,6 +88,15 @@ class ProjectDB:
         with self.conn:
             self.conn.executescript(SCHEMA)
         self.current_user: str = ""          # v0.17: denetim izine yazılan kullanıcı
+        # v0.25: ORM aynı bağlantıyı kullanır (ayrı bağlantı açılmaz; kilit çakışması olmaz)
+        self.engine = create_engine("sqlite://", creator=lambda: self.conn, poolclass=StaticPool)
+
+    def _orm(self) -> OrmSession:
+        return OrmSession(self.engine, expire_on_commit=False)
+
+    def _audit(self, action: str, detail: str = "", user: str | None = None) -> Audit:
+        return Audit(time=_now(), user=self.current_user if user is None else user, action=action,
+                     detail=detail[:2000])
 
     # ---- v0.17 kullanıcı ve denetim izi -------------------------------------
     def add_user(self, name: str, role: str = "operator") -> int:
@@ -98,10 +119,10 @@ class ProjectDB:
         return r[0] if r else None
 
     def log(self, action: str, detail: str = "", user: str | None = None) -> int:
-        with self.conn:
-            cur = self.conn.execute("INSERT INTO audit (time, user, action, detail) VALUES (?, ?, ?, ?)",
-                                    (_now(), self.current_user if user is None else user, action, detail[:2000]))
-        return cur.lastrowid
+        a = self._audit(action, detail, user)
+        with self._orm() as s, s.begin():
+            s.add(a)
+        return a.id
 
     def audit_log(self, limit: int | None = None) -> list[dict]:
         q = "SELECT * FROM audit ORDER BY id DESC" + (f" LIMIT {int(limit)}" if limit else "")
@@ -117,6 +138,7 @@ class ProjectDB:
         return path
 
     def close(self) -> None:
+        self.engine.dispose()          # StaticPool: paylaşılan bağlantıyı kapatır
         self.conn.close()
 
     def _rows(self, q: str, args=()) -> list[dict]:
@@ -124,10 +146,10 @@ class ProjectDB:
 
     # ---- oluşturma -------------------------------------------------------
     def create_project(self, name: str, notes: str = "") -> int:
-        with self.conn:
-            cur = self.conn.execute("INSERT INTO project (name, created, notes) VALUES (?, ?, ?)",
-                                    (name.strip(), _now(), notes))
-        return cur.lastrowid
+        p = Project(name=name.strip(), created=_now(), notes=notes)
+        with self._orm() as s, s.begin():
+            s.add(p)
+        return p.id
 
     def ensure_default_project(self) -> int:
         r = self.conn.execute("SELECT id FROM project ORDER BY id LIMIT 1").fetchone()
@@ -139,48 +161,50 @@ class ProjectDB:
             raise ValueError("Numune kodu boş olamaz")
         if in_catalog is None:
             in_catalog = bool(catalog_id)
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT INTO sample (project_id, code, catalog_id, family, manufacturer, in_catalog, notes, created) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (project_id, code.strip(), catalog_id, family, manufacturer, int(in_catalog), notes, _now()))
-        self.log("NUMUNE_OLUSTURULDU", f"#{cur.lastrowid} {code.strip()} (katalog: {catalog_id or '—'})")
-        return cur.lastrowid
+        smp = Sample(project_id=project_id, code=code.strip(), catalog_id=catalog_id, family=family,
+                     manufacturer=manufacturer, in_catalog=int(in_catalog), notes=notes, created=_now())
+        with self._orm() as s, s.begin():
+            s.add(smp)
+            s.flush()
+            s.add(self._audit("NUMUNE_OLUSTURULDU", f"#{smp.id} {smp.code} (katalog: {catalog_id or '—'})"))
+        return smp.id
 
     def update_sample(self, sample_id: int, **fields) -> None:
         allowed = {"code", "catalog_id", "family", "manufacturer", "in_catalog", "notes"}
         sets = {k: v for k, v in fields.items() if k in allowed}
         if not sets:
             return
-        with self.conn:
-            self.conn.execute(f"UPDATE sample SET {', '.join(f'{k}=?' for k in sets)} WHERE id=?",
-                              (*sets.values(), sample_id))
-        self.log("NUMUNE_DUZENLENDI", f"#{sample_id} " + ", ".join(f"{k}={v}" for k, v in sets.items()))
+        with self._orm() as s, s.begin():
+            smp = s.get(Sample, sample_id)
+            if smp is None:
+                raise ValueError(f"Numune yok: #{sample_id}")
+            for k, v in sets.items():
+                setattr(smp, k, v)
+            s.add(self._audit("NUMUNE_DUZENLENDI", f"#{sample_id} " + ", ".join(f"{k}={v}" for k, v in sets.items())))
 
     def create_session(self, sample_id: int, name: str = "", view: str = "", camera: str = "",
                        notes: str = "") -> int:
-        if not name:
-            n = self.conn.execute("SELECT COUNT(*) FROM session WHERE sample_id=?", (sample_id,)).fetchone()[0]
-            name = f"Oturum {n + 1}"
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT INTO session (sample_id, name, started, view, camera, notes) VALUES (?, ?, ?, ?, ?, ?)",
-                (sample_id, name, _now(), view, camera, notes))
-        return cur.lastrowid
+        with self._orm() as s, s.begin():
+            if not name:
+                n = s.scalar(select(func.count()).select_from(SessionRow).where(SessionRow.sample_id == sample_id))
+                name = f"Oturum {n + 1}"
+            ses = SessionRow(sample_id=sample_id, name=name, started=_now(), view=view, camera=camera, notes=notes)
+            s.add(ses)
+        return ses.id
 
     def add_reference(self, sample_id: int, quantity: str, value: float, instrument: str = "",
                       resolution: float | None = None, operator: str = "", core_index: int | None = None) -> int:
         if quantity not in QUANTITY_LABELS:
             raise ValueError(f"Bilinmeyen nicelik: {quantity}")
-        rep = self.conn.execute("SELECT COUNT(*) FROM reference WHERE sample_id=? AND quantity=?",
-                                (sample_id, quantity)).fetchone()[0] + 1
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT INTO reference (sample_id, quantity, value, instrument, resolution, repeat, operator, "
-                "core_index, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (sample_id, quantity, float(value), instrument, resolution, rep, operator, core_index, _now()))
-        self.log("REFERANS_EKLENDI", f"numune #{sample_id} {quantity} = {float(value):g} ({instrument or '—'})")
-        return cur.lastrowid
+        with self._orm() as s, s.begin():
+            rep = s.scalar(select(func.count()).select_from(Reference).where(
+                Reference.sample_id == sample_id, Reference.quantity == quantity)) + 1
+            ref = Reference(sample_id=sample_id, quantity=quantity, value=float(value), instrument=instrument,
+                            resolution=resolution, repeat=rep, operator=operator, core_index=core_index, time=_now())
+            s.add(ref)
+            s.add(self._audit("REFERANS_EKLENDI",
+                              f"numune #{sample_id} {quantity} = {float(value):g} ({instrument or '—'})"))
+        return ref.id
 
     def add_measurement(self, session_id: int, result_dict: dict[str, Any], catalog_check: dict | None = None,
                         image_path: str | None = None) -> int:
@@ -195,30 +219,31 @@ class ProjectDB:
         best0 = best[0] if best else {}
         qc = ((r.get("conformity") or {}).get("qc") or {}).get("overall") or (r.get("production") or {}).get(
             "qc_status")
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT INTO measurement (session_id, time, view, status, diameter_px, diameter_mm, u_mm, mm_status, "
-                "inner_px, inner_mm, scale_id, best_catalog_id, best_score, best_family, expected_id, expected_status, "
-                "ai_score, image_path, data, qc_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (session_id, _now(), r.get("kind"), r.get("status"), px.get("value"), mm.get("value"),
-                 mm.get("expanded_uncertainty"), mm.get("status"), inner_px, inner_mm, mm.get("calibration_id"),
-                 best0.get("id"), best0.get("score"), best0.get("family"),
-                 (catalog_check or {}).get("expected_id"), (catalog_check or {}).get("expected_status"),
-                 objs[0].get("ai_score") if objs else None, image_path,
-                 json.dumps({"result": r, "catalog_check": catalog_check}, ensure_ascii=False, default=str), qc))
-        self.log("OLCUM_KAYDEDILDI", f"#{cur.lastrowid} oturum #{session_id} Ø {mm.get('value')} mm / "
-                                     f"{px.get('value')} px, en iyi katalog {best0.get('id') or '—'}")
-        return cur.lastrowid
+        m = Measurement(
+            session_id=session_id, time=_now(), view=r.get("kind"), status=r.get("status"),
+            diameter_px=px.get("value"), diameter_mm=mm.get("value"), u_mm=mm.get("expanded_uncertainty"),
+            mm_status=mm.get("status"), inner_px=inner_px, inner_mm=inner_mm, scale_id=mm.get("calibration_id"),
+            best_catalog_id=best0.get("id"), best_score=best0.get("score"), best_family=best0.get("family"),
+            expected_id=(catalog_check or {}).get("expected_id"),
+            expected_status=(catalog_check or {}).get("expected_status"),
+            ai_score=objs[0].get("ai_score") if objs else None, image_path=image_path,
+            data=json.dumps({"result": r, "catalog_check": catalog_check}, ensure_ascii=False, default=str),
+            qc_status=qc)
+        with self._orm() as s, s.begin():          # ölçüm + denetim kaydı tek işlemde
+            s.add(m)
+            s.flush()
+            s.add(self._audit("OLCUM_KAYDEDILDI", f"#{m.id} oturum #{session_id} Ø {mm.get('value')} mm / "
+                                                  f"{px.get('value')} px, en iyi katalog {best0.get('id') or '—'}"))
+        return m.id
 
     def delete_measurement(self, measurement_id: int) -> None:
-        old = self._rows("SELECT id, session_id, time, diameter_mm, diameter_px FROM measurement WHERE id=?",
-                         (measurement_id,))
-        if old:
-            o = old[0]
-            self.log("OLCUM_SILINDI", f"#{o['id']} ({o['time']}, oturum #{o['session_id']}, Ø {o['diameter_mm']} mm / "
-                                      f"{o['diameter_px']} px)")
-        with self.conn:
-            self.conn.execute("DELETE FROM measurement WHERE id=?", (measurement_id,))
+        with self._orm() as s, s.begin():            # silme + denetim kaydı tek işlemde
+            o = s.get(Measurement, measurement_id)
+            if o is None:
+                return
+            s.add(self._audit("OLCUM_SILINDI", f"#{o.id} ({o.time}, oturum #{o.session_id}, Ø {o.diameter_mm} mm / "
+                                               f"{o.diameter_px} px)"))
+            s.delete(o)
 
     # ---- okuma -------------------------------------------------------------
     def projects(self) -> list[dict]:

@@ -236,3 +236,17 @@
   süreleri; md/json çıktı.
 - `docs/V024_DOGRULAMA_VE_KABUL.md`: kampanya ve Windows kabul listesi.
 - Testler: `tests/unit/test_v24_faz7.py`.
+
+## v0.25 (15.12.2026): ORM yazma yolu, grafik büyüklükleri, kurulum öz-denetimi
+- `ProjectDB`: `self.engine = create_engine("sqlite://", creator=lambda: self.conn, poolclass=StaticPool)` —
+  ORM AYNI sqlite3 bağlantısını kullanır (bellek içi DB de çalışır). log/create_project/create_sample/update_sample/
+  create_session/add_reference/add_measurement/delete_measurement ORM ile; ölçüm/referans/numune/silme + Audit
+  satırı tek `s.begin()` içinde. add_user ve okuma sorguları ham sqlite3. close() önce engine.dispose().
+  Kayıt ~1.8 ms (önce ~1.0 ms).
+- `database/quantities.py`: QUANTITIES (dis_cap, ic_cap, ovalite, yalitim_min, kilif_min), `series`,
+  `series_stats`. TrendPanel `quantity_combo`; history sonucu `(with_data, rows)` çifti (JSON gerekiyorsa yeniden
+  sorgu, döngü olmaz). Katalog sınır çizgisi yalnız dış çapta.
+- `core/self_test.py` + `main.py --self-test` (logs/oz_denetim.txt). cva.spec: pyqtgraph examples/opengl/jupyter/
+  canvas ve alembic.testing ALINMAZ (pyqtgraph.examples toplanırken PyInstaller alt süreci çöküyordu).
+  Linux PyInstaller derlemesi --self-test geçti, GUI --fake-camera ile açıldı (465 MB onedir).
+- Testler: `tests/unit/test_v25_orm_quantities.py`, test_v23_faz6_ui'ye büyüklük testi.

@@ -47,7 +47,7 @@ def test_trend_panel_loads_points_and_writes_excel(qtbot, tmp_path):
     qtbot.addWidget(panel)
     qtbot.waitUntil(lambda: panel.sample_combo.count() == 2 and len(panel.points) == 2, timeout=5000)
     assert [round(pt[1], 3) for pt in panel.points] == [10.0, 10.2]          # mm'siz ölçüm çizilmez
-    assert "3 ölçüm, 2 tanesi mm" in panel.stats_label.text()
+    assert "3 ölçüm, 2 tanesinde değer var" in panel.stats_label.text()
     with qtbot.waitSignal(panel.loaded, timeout=5000) as sig:
         panel.view_combo.setCurrentIndex(panel.view_combo.findData("ROUND"))
     assert sig.args == [0]
@@ -86,3 +86,21 @@ def test_main_window_has_history_tab_and_excel_menu(window):
     assert win.trend_panel.db_path == str(win.workspace.path)
     win.close()                                      # closeEvent bekleyen işi bitirip kapatır
     assert win.trend_panel.worker.pool.activeThreadCount() == 0
+
+
+def test_trend_panel_other_quantity(qtbot, tmp_path):
+    db = ProjectDB(tmp_path / "q.sqlite")
+    sid = db.create_session(db.create_sample(db.ensure_default_project(), "A"))
+    for t in (1.20, 1.25):
+        db.add_measurement(sid, {"kind": "ROUND", "diameter_mm": {"value": 12.0},
+                                 "analyses": {"section": {"sheath": {"mm": {"t_min_mm": t, "t_min_U_mm": 0.05}}}}})
+    db.close()
+    panel = TrendPanel(tmp_path / "q.sqlite")
+    qtbot.addWidget(panel)
+    qtbot.waitUntil(lambda: len(panel.points) == 2, timeout=5000)
+    panel.quantity_combo.setCurrentIndex(panel.quantity_combo.findData("kilif_min"))
+    qtbot.waitUntil(lambda: panel.rows_with_data and [p[1] for p in panel.points] == [1.20, 1.25], timeout=5000)
+    assert "Dış kılıf en ince" in panel.stats_label.text()
+    panel.quantity_combo.setCurrentIndex(panel.quantity_combo.findData("ic_cap"))
+    qtbot.waitUntil(lambda: panel.rows_with_data and panel.points == [], timeout=5000)
+    panel.shutdown()

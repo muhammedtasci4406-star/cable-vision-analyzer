@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+logging.getLogger("alembic.runtime.plugins").setLevel(logging.WARNING)   # eklenti listesi günlüğü kalabalıklaştırıyor
 
 BASELINE = "0001"
 

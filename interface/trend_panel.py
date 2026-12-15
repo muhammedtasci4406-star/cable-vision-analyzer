@@ -52,8 +52,14 @@ class TrendPanel(QWidget):
         self.operator_provider: Callable[[], str] = lambda: ""
         self.version = ""
         self.rows: list = []
+        self.rows_with_data = False
         self.points: list[tuple[float, float, float | None, str | None]] = []
         self.sample_combo = QComboBox()
+        from database.quantities import QUANTITIES
+
+        self.quantity_combo = QComboBox()            # v0.25: dış çap dışındaki büyüklükler
+        for q in QUANTITIES.values():
+            self.quantity_combo.addItem(f"{q.label} ({q.unit})", q.key)
         self.view_combo = QComboBox()
         for t, v in (("Tüm görünüşler", None), ("Yan", "SIDE"), ("Uç kesit", "ROUND")):
             self.view_combo.addItem(t, v)
@@ -66,7 +72,7 @@ class TrendPanel(QWidget):
         self.stats_label = QLabel("—")
         self.stats_label.setWordWrap(True)
         top = QHBoxLayout()
-        for w in (QLabel("Numune:"), self.sample_combo, self.view_combo, self.period_combo, self.refresh_button,
+        for w in (QLabel("Numune:"), self.sample_combo, self.quantity_combo, self.view_combo, self.period_combo, self.refresh_button,
                   self.excel_button):
             top.addWidget(w)
         top.addStretch(1)
@@ -87,14 +93,14 @@ class TrendPanel(QWidget):
             log.error("pyqtgraph yüklenemedi: %s", exc)
             v.addWidget(QLabel(f"Grafik için pyqtgraph gerekli ({exc}). BASLAT.bat --onar ile kurun."))
         v.addWidget(self.stats_label)
-        note = QLabel("Yalnız mm değeri olan ölçümler çizilir. Renk: yeşil GEÇ, turuncu UYARI, kırmızı KAL, gri "
+        note = QLabel("Yalnız değeri ölçülmüş kayıtlar çizilir (mm büyüklükleri kalibrasyon ister). Renk: yeşil GEÇ, turuncu UYARI, kırmızı KAL, gri "
                       "DOĞRULANMADI, mavi kalite kararı kaydedilmemiş. Çubuklar: U (k=2).")
         note.setWordWrap(True)
         note.setProperty("role", "muted")
         v.addWidget(note)
         self.refresh_button.clicked.connect(self.reload)
         self.excel_button.clicked.connect(self.on_excel)
-        for c in (self.sample_combo, self.view_combo, self.period_combo):
+        for c in (self.sample_combo, self.quantity_combo, self.view_combo, self.period_combo):
             c.currentIndexChanged.connect(lambda _i: self.reload())
         self.reload_samples()
 
@@ -113,9 +119,15 @@ class TrendPanel(QWidget):
         if i >= 0 and i != self.sample_combo.currentIndex():
             self.sample_combo.setCurrentIndex(i)
 
+    def quantity(self):
+        from database.quantities import QUANTITIES
+
+        return QUANTITIES[self.quantity_combo.currentData() or "dis_cap"]
+
     def reload(self) -> None:
         f = self.current_filter()
-        self.worker.submit("history", lambda repo: repo.history(f))
+        wd = self.quantity().needs_data
+        self.worker.submit("history", lambda repo: (wd, repo.history(f, with_data=wd)))
 
     # ------------------------------------------------------------ sonuçlar
     def _on_finished(self, key: str, result) -> None:
@@ -131,7 +143,7 @@ class TrendPanel(QWidget):
             self.sample_combo.blockSignals(False)
             self.reload()
         elif key == "history":
-            self.rows = result
+            self.rows_with_data, self.rows = result
             self._draw()
         elif key == "excel":
             self.excel_written.emit(str(result))
@@ -142,19 +154,27 @@ class TrendPanel(QWidget):
             QMessageBox.warning(self, "Excel raporu", f"Rapor yazılamadı: {msg}")
 
     def _draw(self) -> None:
+        from database.quantities import series, series_stats
+
+        q = self.quantity()
+        if q.needs_data and not self.rows_with_data:
+            self.reload()                     # büyüklük değişti, JSON'suz sonuç geldi: yeniden sorgula
+            return
         pts = []
-        for r in self.rows:
+        for r, (v, u) in series(self.rows, q):
             t = _ts(r.time)
-            if t is not None and r.diameter_mm is not None:
-                pts.append((t, r.diameter_mm, r.u_mm, r.qc_status))
+            if t is not None:
+                pts.append((t, v, u, r.qc_status))
         self.points = pts
+        st = series_stats(self.rows, q)
+        u = q.unit
+        txt = f"{q.label}: {st.n} ölçüm, {st.n_value} tanesinde değer var"
+        if st.mean is not None:
+            txt += f"; ortalama {st.mean:.4f} {u}"
+            if st.std is not None:
+                txt += f", s = {st.std:.4f} {u}"
+            txt += f", aralık {st.min:.4f} – {st.max:.4f} {u}"
         st = stats(self.rows)
-        txt = f"{st.n} ölçüm, {st.n_mm} tanesi mm"
-        if st.mean_mm is not None:
-            txt += f"; ortalama {st.mean_mm:.4f} mm"
-            if st.std_mm is not None:
-                txt += f", s = {st.std_mm:.4f} mm"
-            txt += f", aralık {st.min_mm:.4f} – {st.max_mm:.4f} mm"
         if st.by_qc:
             from quality_control.qc import QcStatus
 
@@ -171,6 +191,8 @@ class TrendPanel(QWidget):
 
         p = self.plot
         p.clear()
+        q = self.quantity()
+        p.setLabel("left", q.label, units=q.unit)
         if not pts:
             return
         x = np.array([a[0] for a in pts])
@@ -187,7 +209,7 @@ class TrendPanel(QWidget):
                 name = QcStatus(st).label_tr if st else "kalite kaydı yok"
                 p.plot(x[sel], y[sel], pen=None, symbol="o", symbolSize=8, symbolBrush=pg.mkBrush(*col),
                        symbolPen=pg.mkPen("k", width=0.5), name=name)
-        spec = self.spec_provider(self.sample_combo.currentData())
+        spec = self.spec_provider(self.sample_combo.currentData()) if q.spec_limits else None
         if spec is not None:
             for val, lab in ((spec.lower_mm, "alt sınır"), (spec.upper_mm, "üst sınır")):
                 p.addItem(pg.InfiniteLine(pos=val, angle=0, pen=pg.mkPen((208, 43, 43), style=2),

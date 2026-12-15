@@ -64,6 +64,22 @@ def main(argv: list[str] | None = None) -> int:
         o.get_available_providers()
         print(o.__version__)
         return 0
+    if (argv if argv is not None else sys.argv[1:])[:1] == ["--self-test"]:
+        # v0.25: kurulum öz-denetimi (veritabanı geçişi, kayıt, Excel/PDF, grafik, ONNX); kamera açmaz
+        # Kurulu sürüm penceresiz (console=False) olduğundan sonuç ayrıca logs/oz_denetim.txt'ye yazılır.
+        from core.self_test import run as self_test
+        out = DEFAULT_CONFIG.paths.logs_dir / "oz_denetim.txt"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("w", encoding="utf-8") as fh:
+            def say(line: str) -> None:
+                fh.write(line + "\n")
+                fh.flush()
+                if sys.stdout is not None:
+                    try:
+                        print(line, flush=True)
+                    except UnicodeEncodeError:
+                        print(line.encode("ascii", "replace").decode(), flush=True)
+            return self_test(say)
     parser = argparse.ArgumentParser(description=f"{SOFTWARE_NAME} {SOFTWARE_VERSION}")
     parser.add_argument("--fake-camera", action="store_true", help="Sahte kamera ile çalıştır")
     parser.add_argument("--sim-camera", action="store_true",

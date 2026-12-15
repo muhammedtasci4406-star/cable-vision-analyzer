@@ -92,6 +92,15 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.25 (veritabanı yazma yolu, grafik büyüklükleri, kurulum öz-denetimi)
+
+Ölçüm, referans, numune kaydı ve ölçüm silme artık yeni veritabanı katmanından (SQLAlchemy) yapılır; ölçüm ile
+denetim izi kaydı **tek işlemde** yazılır (biri yazılamazsa ikisi de yazılmaz). Geçmiş Grafiği'nde büyüklük
+seçilebilir: dış çap, iç çap, ovalite, yalıtım en ince (en ince damar), dış kılıf en ince. Kurulu sürüm için
+**öz-denetim**: `CableVisionAnalyzer.exe --self-test` (veya `python main.py --self-test`); sonuç
+`logs\oz_denetim.txt`. `packaging\PAKETLE.bat` kurulum dosyasını üretmeden önce bunu çalıştırır.
+Ayrıntı: `rapor/V025_RAPORU.md`.
+
 ### v0.24 (CVA 1.0 Faz 7 — doğrulama)
 
 Gerçek doğruluğu ölçmek için kılavuz: `docs/V024_DOGRULAMA_VE_KABUL.md` (malzeme, kalibrasyon, 30 kablo × 5 tekrar

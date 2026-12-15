@@ -8,7 +8,14 @@ if not exist .venv\Scripts\python.exe (
 )
 .venv\Scripts\python.exe -m pip install "pyinstaller>=6.10" || exit /b 1
 .venv\Scripts\python.exe -m PyInstaller packaging\cva.spec --noconfirm --distpath dist --workpath build || exit /b 1
-dist\CableVisionAnalyzer\CableVisionAnalyzer.exe --check
+rem v0.25: kurulu surumun oz-denetimi (veritabani gecisi, kayit, Excel/PDF, grafik, ONNX). Sonuc:
+rem %LOCALAPPDATA%\CableVisionAnalyzer\logs\oz_denetim.txt
+start "" /wait dist\CableVisionAnalyzer\CableVisionAnalyzer.exe --self-test
+if errorlevel 1 (
+  echo OZ-DENETIM BASARISIZ: %LOCALAPPDATA%\CableVisionAnalyzer\logs\oz_denetim.txt dosyasina bakin.
+  exit /b 1
+)
+echo Oz-denetim gecti.
 set ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe
 if exist "%ISCC%" (
   "%ISCC%" packaging\CableVisionAnalyzer.iss || exit /b 1

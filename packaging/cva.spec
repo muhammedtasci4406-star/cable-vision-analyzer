@@ -32,11 +32,15 @@ for opt in ("rapidocr_onnxruntime",):              # OCR modelleri (kuruluysa)
 
 hiddenimports = (collect_submodules("interface") + collect_submodules("measurement") + collect_submodules("reports")
                  + collect_submodules("database") + collect_submodules("sqlalchemy.dialects.sqlite")
-                 + collect_submodules("alembic") + collect_submodules("pyqtgraph")
+                 # v0.25: örnekler/test/OpenGL/Jupyter alt paketleri ALINMAZ (içe aktarılırken çöküyor, gereksiz)
+                 + collect_submodules("alembic", filter=lambda m: ".testing" not in m)
+                 + collect_submodules("pyqtgraph", filter=lambda m: not any(
+                     x in m for x in (".examples", ".opengl", ".jupyter", ".canvas")))
                  + ["openpyxl", "onnxruntime", "PyQt5.sip", "mako", "mako.template"])
 
 # Eğitim yığını pakete girmez (boyut ve lisans): torch/ultralytics yalnızca geliştirici kurulumunda.
-excludes = ["torch", "torchvision", "ultralytics", "matplotlib", "tkinter", "IPython", "pytest"]
+excludes = ["torch", "torchvision", "ultralytics", "matplotlib", "tkinter", "IPython", "pytest",
+            "pyqtgraph.examples", "pyqtgraph.opengl", "pyqtgraph.jupyter", "alembic.testing"]
 
 a = Analysis([str(ROOT / "main.py")], pathex=[str(ROOT)], datas=datas, hiddenimports=hiddenimports,
              excludes=excludes, noarchive=False)
