@@ -153,6 +153,15 @@ EN: dict[str, str] = {
     "Dış Yüzey: Kusur Adayları (yan görünüş)": "Outer surface: defect candidates (side view)",
     "Manuel ölçüm (iki nokta, çok nokta, çember, çizgi profili)…":
         "Manual measurement (two points, polyline, circle, line profile)…",
+    "Kalite kuralları (yalıtım / kılıf en ince kalınlık, kaynaklı)…":
+        "Quality rules (insulation / sheath minimum thickness, with source)…",
+    "KAL ve UYARI için sesli uyarı": "Beep on FAIL and WARNING",
+    "Üretim modu (GEÇ / UYARI / KAL / DOĞRULANMADI)": "Production mode (PASS / WARNING / FAIL / UNVERIFIED)",
+    "UYARI": "WARNING", "DOĞRULANMADI": "UNVERIFIED",
+    "Karar kuralı: ölçüm ± belirsizlik aralığı sınırların tamamen içindeyse GEÇ, tamamen dışındaysa KAL, sınırı kesiyorsa UYARI. Doğrulanmış kalibrasyon yoksa (hızlı ölçek) GEÇ verilmez: DOĞRULANMADI; sınır dışı görünen ölçüm UYARI olur. Sınır yoksa DOĞRULANMADI.":
+        "Decision rule: if measurement ± uncertainty lies fully inside the limits → PASS, fully outside → FAIL, "
+        "crossing a limit → WARNING. Without a validated calibration (quick scale) PASS is never given: "
+        "UNVERIFIED; an apparent out-of-limit result becomes WARNING. No limits → UNVERIFIED.",
     "Doğrulanmamış sistem: mm değerleri TAHMİNİ": "Unvalidated system: mm values are ESTIMATED",
     "Hazırlayan / Ölçen": "Prepared / measured by", "Onaylayan": "Approved by", "İmza": "Signature",
     "Tarih": "Date", "Kalibrasyon sertifikası": "Calibration certificate", "İmza / tarih:": "Signature / date:",

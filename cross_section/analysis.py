@@ -117,6 +117,7 @@ class CrossSectionResult:
     processing_ms: float = 0.0
     scale_id: str | None = None
     core_count_status: MeasurementStatus = MeasurementStatus.NOT_ATTEMPTED
+    sheath: dict | None = None                    # Faz 5: dış kılıf kalınlığı (RingThickness.as_dict())
 
     def summary_tr(self) -> str:
         if self.n_cores is None:
@@ -159,6 +160,17 @@ class CrossSectionResult:
                     lines.append(f"   Yalıtım kalınlığı: en ince {ins['t_min_px']:.2f} px, ortalama "
                                  f"{ins['t_mean_px']:.2f}, en kalın {ins['t_max_px']:.2f} px; eş merkezlilik "
                                  f"%{ins['concentricity'] * 100:.0f} (ölçek yok)")
+        sh = self.sheath
+        if sh is not None:
+            mmd = sh.get("mm") or {}
+            if mmd.get("t_min_mm") is not None:
+                u = mmd.get("t_min_U_mm")
+                lines.append(f"Dış kılıf kalınlığı: en ince {mmd['t_min_mm']:.3f} mm"
+                             + (f" (± {u:.3f}, k=2)" if u is not None else "")
+                             + f", ortalama {mmd['t_mean_mm']:.3f}, en kalın {mmd['t_max_mm']:.3f} mm")
+            else:
+                lines.append(f"Dış kılıf kalınlığı: en ince {sh['t_min_px']:.2f} px, ortalama {sh['t_mean_px']:.2f}, "
+                             f"en kalın {sh['t_max_px']:.2f} px (ölçek yok)")
         if self.catalog_matches:
             top = [m for m in self.catalog_matches if m.core_count_ok][:5]
             if top:
@@ -177,7 +189,8 @@ class CrossSectionResult:
                                                            "calibration_id": od.calibration_id},
                 "cores": [c.as_dict() for c in self.cores],
                 "catalog_matches": [m.as_dict() for m in self.catalog_matches[:20]],
-                "warnings": list(self.warnings), "processing_ms": self.processing_ms, "scale_id": self.scale_id}
+                "warnings": list(self.warnings), "processing_ms": self.processing_ms, "scale_id": self.scale_id,
+                "sheath": self.sheath}
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +301,9 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
     """``image`` BGR (renk için) veya gri. ``catalog``: ``catalog.cable_catalog.Catalog`` (isteğe bağlı).
 
     ``scale``: ``ScaleCalibration`` (v0.15). Verilirse ``mm_per_px``/``scale_id`` ondan alınır ve çaplar
-    regresyonla (D = a·px + b) çevrilir. Verilmezse eski davranış (yalnızca a)."""
+    regresyonla (D = a·px + b) çevrilir. Verilmezse eski davranış (yalnızca a).
+
+    ``insulation``: damar yalıtım kalınlığı + iletken yapısı (Faz 4) ve dış kılıf kalınlığı (Faz 5)."""
     if scale is not None:
         mm_per_px, scale_id = scale.mm_per_px, scale.calibration_id
     t0 = time.perf_counter()
@@ -341,6 +356,7 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
         od_u = ref.u_diameter if ref.u_diameter is not None else od_u
         od_method = METHOD_V2
     od = _to_unit(D, od_u, mm_per_px, scale_id, od_method, scale=scale)
+    sheath = _sheath(gray_f, (cx, cy, R), scale, mm_per_px, scale_id, warnings) if insulation else None
 
     # --- damar analizi (v0.7): küçültülmüş görüntüde, sonra tam çözünürlüğe çevrilir
     found, core_notes = _find_cores(bgr, objs, outer, cx, cy, R)
@@ -405,7 +421,8 @@ def analyze_cross_section(image: np.ndarray, mm_per_px: float | None = None, sca
     return done(MeasurementStatus.LOW_CONFIDENCE if n else MeasurementStatus.LOW_CONFIDENCE,
                 outer_center_px=(float(cx), float(cy)), outer_diameter=od, outer_diameter_px=float(D), n_cores=n,
                 cores=tuple(cores), catalog_matches=matches,
-                core_count_status=MeasurementStatus.LOW_CONFIDENCE if n else MeasurementStatus.NOT_VISIBLE)
+                core_count_status=MeasurementStatus.LOW_CONFIDENCE if n else MeasurementStatus.NOT_VISIBLE,
+                sheath=sheath)
 
 
 def _scale_for(scale, mm_per_px, scale_id):
@@ -416,6 +433,19 @@ def _scale_for(scale, mm_per_px, scale_id):
     from calibration.scale_model import ScaleCalibration, ShapeKind
 
     return ScaleCalibration(mm_per_px, scale_id or "HIZLI", ShapeKind.ROUND)
+
+
+def _sheath(gray_f, outer, scale, mm_per_px, scale_id, warnings: list[str]) -> dict | None:
+    """Faz 5: dış kılıf kalınlığı (360 ışın). Bulunamazsa uyarı yazılır, None döner (0 yazılmaz)."""
+    from measurement.radial_thickness import ThicknessError, sheath_thickness, thickness_in_mm
+
+    try:
+        rt = sheath_thickness(gray_f, outer)
+    except ThicknessError as exc:
+        warnings.append(f"Dış kılıf kalınlığı ölçülemedi: {exc}")
+        return None
+    rt = thickness_in_mm(rt, _scale_for(scale, mm_per_px, scale_id))
+    return rt.as_dict()
 
 
 def _faz4_core(bgr, gray_f, conductor, core, scale, mm_per_px, scale_id, index):

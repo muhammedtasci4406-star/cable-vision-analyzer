@@ -42,11 +42,11 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("dashboard", "Gösterge Paneli", "Dashboard", STATUS_PLANNED, "", "Faz 6",
              "Kamera, kalibrasyon, model durumu ve son ölçümlerin özet ekranı henüz yok."),
     PageSpec("live", "Canlı Kamera", "Live Camera", STATUS_VAR, "tab:0", advanced=True),
-    PageSpec("cross_section", "Kesit Analizi", "Cross Section Analysis", STATUS_PARTIAL, "tab:3", "Faz 5",
-             "Damar sayısı, damar/iletken çapı, dış çap, ISO 1101 dairesellik, yalıtım kalınlığı (360 ışın), "
-             "eş merkezlilik ve tek/çok telli ayrımı var. Kılıf (dış örtü) kalınlığı ve sektör iletken yok; "
-             "standart sınırlarıyla GEÇ/KAL kararı Faz 5'te."),
-    PageSpec("outer_surface", "Dış Yüzey Analizi", "Outer Surface Analysis", STATUS_PARTIAL, "tab:3", "Faz 5",
+    PageSpec("cross_section", "Kesit Analizi", "Cross Section Analysis", STATUS_PARTIAL, "tab:3", "Faz 7",
+             "Damar sayısı, damar/iletken çapı, dış çap, ISO 1101 dairesellik, yalıtım ve dış kılıf kalınlığı "
+             "(360 ışın), eş merkezlilik, tek/çok telli ayrımı ve katalogla kalite kararı var. Sektör (dilimli) "
+             "iletken yok; gerçek numuneyle doğrulama Faz 7'de."),
+    PageSpec("outer_surface", "Dış Yüzey Analizi", "Outer Surface Analysis", STATUS_PARTIAL, "tab:3", "Faz 7",
              "Dış çap, sargı, ovalite (döndürerek), çap profili ve yüzey kusur ADAYLARI var. Kusur TÜRÜ "
              "söylenmez (gerçek kusurlu numune verisi gerekir)."),
     PageSpec("manual", "Manuel Ölçüm", "Manual Measurement", STATUS_VAR, "call:open_manual_measure"),
@@ -54,8 +54,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("calibration", "Kalibrasyon", "Calibration", STATUS_VAR, "call:open_calibration"),
     PageSpec("ai_models", "Yapay Zekâ Modelleri", "AI Model Management", STATUS_VAR, "tab:2", advanced=True),
     PageSpec("catalog", "Kablo Kataloğu", "Cable Catalog", STATUS_VAR, "bottom:0"),
-    PageSpec("quality", "Kalite Kontrol", "Quality Control", STATUS_PARTIAL, "tab:4", "Faz 5",
-             "GEÇ/KAL/BELİRSİZ kararı ve SPC var. PASS/WARNING/FAIL/UNVERIFIED sınıflarına geçiş Faz 5'te."),
+    PageSpec("quality", "Kalite Kontrol", "Quality Control", STATUS_VAR, "tab:4"),
     PageSpec("history", "Ölçüm Geçmişi", "Measurement History", STATUS_VAR, "bottom:2"),
     PageSpec("reports", "Raporlar", "Reports", STATUS_PARTIAL, "bottom:2", "Faz 6",
              "PDF rapor ve toplu analiz Excel'i var (Ölçüm Geçmişi ve Dosya menüsü). Ayrı Excel ölçüm raporu yok."),

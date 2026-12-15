@@ -129,6 +129,63 @@ def _envelope_circle(pts: np.ndarray, center: np.ndarray, passes: int = 3):
     return fit
 
 
+def _summarize(c0, ang, ri, ro, ui, uo, ok, fi, fo, sig: float, notes: list[str], envelope: bool
+               ) -> RingThickness:
+    """Işın başına iç/dış kenarlardan kalınlık profili, aykırı ışın ayıklama, en ince/en kalın özet."""
+    n_rays = len(ang)
+    n_ok = int(ok.sum())
+    t = np.where(ok, ro - ri, np.nan)
+    u = np.where(ok, np.sqrt(np.nan_to_num(ui) ** 2 + np.nan_to_num(uo) ** 2), np.nan)
+    # Kenar uydurması kötü koşullu ışınlar (belirsizliği medyanın 10 katından ve 1 px'ten büyük): atılır
+    med_u = float(np.nanmedian(u[ok])) if ok.any() else float("nan")
+    bad_u = ok & ~(u <= max(10.0 * med_u, 1.0))
+    if bad_u.any():
+        notes.append(f"{int(bad_u.sum())} ışında kenar uydurması belirsiz (u > {max(10.0 * med_u, 1.0):.1f} px); "
+                     "hesaptan çıkarıldı")
+        t[bad_u] = np.nan
+        u[bad_u] = np.nan
+        ok &= ~bad_u
+    # Aykırı ışınlar: düzgün profilden (dairesel 15 ışın medyanı) sağlam ölçütle 4σ'dan fazla sapan
+    k = max(5, n_rays // 24) | 1
+    idx = (np.arange(n_rays)[:, None] + np.arange(-(k // 2), k // 2 + 1)[None, :]) % n_rays
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)          # tümü NaN pencere → NaN (beklenen)
+        smooth = np.nanmedian(t[idx], axis=1)
+    res = t - smooth
+    mad = 1.4826 * float(np.nanmedian(np.abs(res[ok])))
+    floor = max(mad, 0.25)
+    bad = ok & (np.abs(res) > OUTLIER_K * floor)
+    if bad.any():
+        notes.append(f"{int(bad.sum())} ışın kalınlık profilinden aykırı sapıyor (leke, çapak, iletken teli); "
+                     "hesaptan çıkarıldı")
+        t[bad] = np.nan
+        u[bad] = np.nan
+        ok &= ~bad
+        n_ok = int(ok.sum())
+    tm = _moving_mean_circular(t, SMOOTH_RAYS)
+    if not np.isfinite(tm).any():
+        tm = t
+    i_min = int(np.nanargmin(tm))
+    t_max = float(np.nanmax(tm))
+    um = _moving_mean_circular(u, SMOOTH_RAYS)
+    u_min = float(um[i_min] / math.sqrt(SMOOTH_RAYS)) if np.isfinite(um[i_min]) else None
+    uu = u[ok]
+    u_mean = float(math.sqrt(np.mean(uu ** 2) / len(uu))) if len(uu) else None
+    if n_ok < 0.8 * n_rays:
+        notes.append(f"Kenarlar ışınların %{100 * n_ok / n_rays:.0f}'inde bulundu: kalınlık profili eksik; "
+                     "en ince nokta kaçırılmış olabilir")
+    if sig > 0.4 * float(np.nanmedian(t)):
+        notes.append("Kenar bulanıklığı katman kalınlığına göre büyük: iki kenar birbirine karışıyor olabilir "
+                     "(odağı iyileştirin veya büyütmeyi artırın)")
+    offset = math.hypot(fi.cx - fo.cx, fi.cy - fo.cy)
+    return RingThickness((float(c0[0]), float(c0[1])), tuple(float(a) for a in np.degrees(ang)),
+                         tuple(float(x) for x in t), tuple(float(x) for x in u), n_rays, n_ok,
+                         float(tm[i_min]), float(np.nanmin(t)), float(np.degrees(ang[i_min])),
+                         t_max, float(np.nanmean(t)), u_min, u_mean,
+                         (float(fi.cx), float(fi.cy), float(fi.r)), (float(fo.cx), float(fo.cy), float(fo.r)),
+                         float(offset), sig, {}, tuple(notes), envelope)
+
+
 def ring_thickness(gray_f: np.ndarray, inner: tuple[float, float, float], outer: tuple[float, float, float],
                    n_rays: int = 360, min_contrast: float = 5.0, inner_envelope: bool | None = None
                    ) -> RingThickness:
@@ -196,47 +253,7 @@ def ring_thickness(gray_f: np.ndarray, inner: tuple[float, float, float], outer:
         fi = fe
     if 0 < sig < 0.5 * fo.r:
         ro = ro + sig * sig / (2.0 * fo.r)
-    t = np.where(ok, ro - ri, np.nan)
-    u = np.where(ok, np.sqrt(np.nan_to_num(ui) ** 2 + np.nan_to_num(uo) ** 2), np.nan)
-    # Aykırı ışınlar: düzgün profilden (dairesel 15 ışın medyanı) sağlam ölçütle 4σ'dan fazla sapan
-    k = max(5, n_rays // 24) | 1
-    idx = (np.arange(n_rays)[:, None] + np.arange(-(k // 2), k // 2 + 1)[None, :]) % n_rays
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)          # tümü NaN pencere → NaN (beklenen)
-        smooth = np.nanmedian(t[idx], axis=1)
-    res = t - smooth
-    mad = 1.4826 * float(np.nanmedian(np.abs(res[ok])))
-    floor = max(mad, 0.25)
-    bad = ok & (np.abs(res) > OUTLIER_K * floor)
-    if bad.any():
-        notes.append(f"{int(bad.sum())} ışın kalınlık profilinden aykırı sapıyor (leke, çapak, iletken teli); "
-                     "hesaptan çıkarıldı")
-        t[bad] = np.nan
-        u[bad] = np.nan
-        ok &= ~bad
-        n_ok = int(ok.sum())
-    tm = _moving_mean_circular(t, SMOOTH_RAYS)
-    if not np.isfinite(tm).any():
-        tm = t
-    i_min = int(np.nanargmin(tm))
-    t_max = float(np.nanmax(tm))
-    um = _moving_mean_circular(u, SMOOTH_RAYS)
-    u_min = float(um[i_min] / math.sqrt(SMOOTH_RAYS)) if np.isfinite(um[i_min]) else None
-    uu = u[ok]
-    u_mean = float(math.sqrt(np.mean(uu ** 2) / len(uu))) if len(uu) else None
-    if n_ok < 0.8 * n_rays:
-        notes.append(f"Kenarlar ışınların %{100 * n_ok / n_rays:.0f}'inde bulundu: kalınlık profili eksik; "
-                     "en ince nokta kaçırılmış olabilir")
-    if sig > 0.4 * float(np.nanmedian(t)):
-        notes.append("Kenar bulanıklığı katman kalınlığına göre büyük: iki kenar birbirine karışıyor olabilir "
-                     "(odağı iyileştirin veya büyütmeyi artırın)")
-    offset = math.hypot(fi.cx - fo.cx, fi.cy - fo.cy)
-    return RingThickness((float(icx), float(icy)), tuple(float(a) for a in np.degrees(ang)),
-                         tuple(float(x) for x in t), tuple(float(x) for x in u), n_rays, n_ok,
-                         float(tm[i_min]), float(np.nanmin(t)), float(np.degrees(ang[i_min])),
-                         t_max, float(np.nanmean(t)), u_min, u_mean,
-                         (float(fi.cx), float(fi.cy), float(fi.r)), (float(fo.cx), float(fo.cy), float(fo.r)),
-                         float(offset), sig, {}, tuple(notes), bool(inner_envelope))
+    return _summarize(c0, ang, ri, ro, ui, uo, ok, fi, fo, sig, notes, bool(inner_envelope))
 
 
 def thickness_in_mm(rt: RingThickness, scale, at: tuple[float, float] | None = None) -> RingThickness:
@@ -262,3 +279,114 @@ def thickness_in_mm(rt: RingThickness, scale, at: tuple[float, float] | None = N
     if not scale.is_validated:
         notes.append("TAHMİNİ: doğrulanmış kalibrasyon yok (hızlı ölçek)")
     return replace(rt, mm=out, notes=tuple(notes))
+
+
+SHEATH_MAX_FRAC = 0.35          # iç kenar dış yarıçapın en fazla bu oranı kadar içeride aranır
+SHEATH_REL_STEP = 0.2           # iç kenar basamağı ≥ dış kenar basamağının bu oranı
+SHEATH_STEP_W_PX = 4.0          # basamak ölçüsü: kenarın iki yanında bu genişlikte ortalama farkı
+
+
+def _first_inner_peaks(prof: np.ndarray, s: np.ndarray, noise: float) -> tuple[np.ndarray, np.ndarray]:
+    """Dıştan içe örneklenmiş profillerde (satır = ışın): dış kenar ve ondan sonraki ilk belirgin basamak.
+
+    Basamak D(k) = ort(v[k+1 … k+w]) − ort(v[k−w … k−1]); kesim yüzeyi dokusu tek pikselde gradyan üretir ama
+    w genişliğinde ortalama farkı üretmez. Dönüş: (dış, iç) kaba kenar yarıçapları; bulunamayan ışında NaN."""
+    n, m = prof.shape
+    ds = abs(float(s[1] - s[0]))
+    w = max(2, int(round(SHEATH_STEP_W_PX / ds)))
+    good_rows = np.isfinite(prof).all(axis=1)
+    p = np.where(np.isfinite(prof), prof, 0.0)
+    c = np.concatenate([np.zeros((n, 1)), np.cumsum(p, axis=1)], axis=1)
+    k = np.arange(w, m - w)
+    after = (c[:, k + w + 1] - c[:, k + 1]) / w
+    before = (c[:, k] - c[:, k - w]) / w
+    D = np.zeros((n, m))
+    D[:, k] = np.abs(after - before)
+    out_r = np.full(n, np.nan)
+    in_r = np.full(n, np.nan)
+    head = max(4, int(round(10.0 / ds)))                # dış kenar ilk ~10 px'te (kaba yarıçap ±)
+    floor = 4.0 * noise / math.sqrt(w)
+    for i in np.nonzero(good_rows)[0]:
+        Di = D[i]
+        j0 = int(np.argmax(Di[:2 * head]))
+        step = Di[j0]
+        if step < max(floor, 5.0):
+            continue
+        out_r[i] = s[j0]
+        thr = max(SHEATH_REL_STEP * step, floor, 5.0)
+        j = j0
+        while j < m - 1 and (Di[j] >= thr or j < j0 + w):  # dış kenarın etki bölgesinden (basamak kuyruğu) çık
+            j += 1
+        hit = np.nonzero(Di[j:] >= thr)[0]
+        if not len(hit):
+            continue
+        k0 = j + int(hit[0])
+        k1 = min(m, k0 + 2 * w)
+        in_r[i] = s[k0 + int(np.argmax(Di[k0:k1]))]      # basamağın tepesi
+    return out_r, in_r
+
+
+def sheath_thickness(gray_f: np.ndarray, outer: tuple[float, float, float], n_rays: int = 360,
+                     min_contrast: float = 5.0, max_frac: float = SHEATH_MAX_FRAC) -> RingThickness:
+    """Uç kesitte dış kılıf kalınlığı: kablo dış çemberinin (cx, cy, R) merkezinden 360 ışın; her ışında dış
+    kenardan içe doğru ilk belirgin kenar kılıfın iç yüzeyi sayılır (kılıf → dolgu / yatak / damar).
+
+    Çok damarlı kablolarda kılıfın iç yüzeyi çember değildir; ışın başına kalınlık bu yüzden anlamlıdır, iç
+    sınıra uydurulan çember yalnız merkez kayması içindir. Kılıf ile içi aynı renkteyse kenar bulunamaz →
+    ``ThicknessError``."""
+    import cv2
+
+    from measurement.circle_fit import CircleFitError, fit_circle
+
+    gray_f = np.asarray(gray_f, dtype=np.float32)
+    if gray_f.ndim != 2:
+        raise ThicknessError("Gri (tek kanallı) görüntü gerekir")
+    cx, cy, R = (float(v) for v in outer)
+    if R < 10:
+        raise ThicknessError(f"Dış yarıçap çok küçük ({R:.1f} px)")
+    c0 = np.array([cx, cy], dtype=np.float64)
+    ang = np.linspace(0.0, 2.0 * math.pi, n_rays, endpoint=False)
+    step = 0.5
+    s = np.arange(R + 6.0, R * (1.0 - max_frac), -step)
+    mx = (cx + s[None, :] * np.cos(ang)[:, None]).astype(np.float32)
+    my = (cy + s[None, :] * np.sin(ang)[:, None]).astype(np.float32)
+    prof = cv2.remap(gray_f, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan)
+    h, w = gray_f.shape
+    m = int(R * 1.2) + 8
+    crop = gray_f[max(0, int(cy) - m):min(h, int(cy) + m), max(0, int(cx) - m):min(w, int(cx) + m)]
+    noise = estimate_noise_sigma(crop)
+    r_out0, r_in0 = _first_inner_peaks(prof.astype(np.float64), s, noise)
+    found = np.isfinite(r_in0) & np.isfinite(r_out0)
+    if found.sum() < MIN_OK_FRACTION * n_rays:
+        raise ThicknessError(f"Kılıfın iç kenarı ışınların yalnız {int(found.sum())}/{n_rays}'inde görüldü: kılıf "
+                             "ile içi aynı renkte olabilir veya kesit yüzeyi düz değil")
+    t_guess = float(np.nanmedian(r_out0 - r_in0))
+    win = float(min(6.0, max(2.5, 0.8 * t_guess)))
+    max_rms = max(RMS_NOISE_FACTOR * noise, RMS_FLOOR)
+    ri, si, ui, oki = refine_radial_edges(gray_f, cx, cy, r_in0, ang, half_window=win, min_contrast=min_contrast,
+                                          max_rms=max_rms, neighbour_side=+1)
+    ro, so, uo, oko = refine_radial_edges(gray_f, cx, cy, np.where(np.isfinite(r_out0), r_out0, R), ang,
+                                          half_window=win, min_contrast=min_contrast, max_rms=max_rms,
+                                          neighbour_side=-1)
+    oki &= found
+    ok = oki & oko & np.isfinite(ri) & np.isfinite(ro) & (ro > ri)
+    if ok.sum() < MIN_OK_FRACTION * n_rays:
+        raise ThicknessError(f"Işınların yalnız {int(ok.sum())}/{n_rays}'inde kılıfın iki kenarı da ölçüldü "
+                             f"(en az %{MIN_OK_FRACTION * 100:.0f} gerekir): odak, ışık veya kontrast yetersiz")
+    sig = float(np.nanmedian(np.concatenate([si[oki], so[oko]])))
+    notes: list[str] = ["Kılıf iç yüzeyi: dış kenardan içe doğru ilk belirgin kenar (dolgu/yatak/damar sınırı)"]
+    try:
+        fi = fit_circle(np.column_stack([cx + ri[oki] * np.cos(ang[oki]), cy + ri[oki] * np.sin(ang[oki])]))
+        fo = fit_circle(np.column_stack([cx + ro[oko] * np.cos(ang[oko]), cy + ro[oko] * np.sin(ang[oko])]))
+    except CircleFitError as exc:
+        raise ThicknessError(f"Kılıf sınır çemberi uydurulamadı: {exc}") from exc
+    if 0 < sig < 0.5 * fo.r:
+        ro = ro + sig * sig / (2.0 * fo.r)
+    if 0 < sig < 0.5 * fi.r:
+        ri = ri + sig * sig / (2.0 * fi.r)
+    spread = float(np.std(np.hypot(cx + ri[oki] * np.cos(ang[oki]) - fi.cx,
+                                   cy + ri[oki] * np.sin(ang[oki]) - fi.cy) - fi.r))
+    if spread > max(2.0, 0.02 * fi.r):
+        notes.append(f"Kılıfın iç yüzeyi çember değil (saçılım {spread:.1f} px; çok damarlı kablo): merkez "
+                     "kayması yalnız yaklaşık")
+    return _summarize(c0, ang, ri, ro, ui, uo, ok, fi, fo, sig, notes, False)

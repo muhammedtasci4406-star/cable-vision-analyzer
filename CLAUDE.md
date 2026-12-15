@@ -197,3 +197,18 @@
   (yoksa ~2 kare/s'de "kararlı" hiç oluşmuyor, üretim modu otomatik kaydı tetiklenmiyordu).
 - Sentetik üreticiler: `cross_section.synthetic.render_insulated_core`, `surface.synthetic.render_side_cable`.
 - Testler: `tests/unit/test_v21_faz4.py`, `tests/integration/test_v21_faz4_ui.py`.
+
+## v0.22 (15.12.2026): CVA 1.0 Faz 5 (kalite kararı)
+- `quality_control/qc.py`: QcStatus PASS/WARNING/FAIL/UNVERIFIED; `CalibrationGate.from_scale(scale, validity)`
+  (validated = scale.is_validated ve geçerlilik GECERLI); `apply_gate`: mm yok → UNVERIFIED, doğrulanmamış → PASS
+  yerine UNVERIFIED, FAIL yerine WARNING. `from_comparison` (catalog.compare.Verdict eşlemesi), `from_production`,
+  `evaluate` (FAIL > zorunlu UNVERIFIED > WARNING > PASS; zorunlu olmayan UNVERIFIED PASS'i engellemez), QcCounters.
+- `quality_control/evaluate.py`: `product_comparisons` / `evaluate_product` (dış çap zorunlu; ovalite/damar/kalınlık
+  sınır varsa zorunlu). `quality_control/rules.py`: kaynaklı kalınlık kuralı a·t_n − b, kaynak boşsa RuleError.
+  Standart sayıları koda YAZILMAZ (kaynak doğrulanamadı); kullanıcı girer.
+- `catalog/compare.py`: compare_core_count (otomatik sayım düşük güvenli → en iyi UYGUN_BELIRSIZLIKSIZ),
+  compare_min_thickness (kural yoksa SINIR_YOK).
+- `measurement/radial_thickness.py`: `_summarize` ortak; `sheath_thickness` (dıştan içe ilk basamak, w=4 px ortalama
+  farkı; u > max(10·medyan, 1 px) ışınlar atılır). `CrossSectionResult.sheath` (dict).
+- Üretim modu etiketi artık QcStatus; hızlı ölçekle "DOĞRULANMADI" (test_v17 buna göre güncellendi).
+- Testler: `tests/unit/test_v22_faz5.py`, `tests/integration/test_v22_faz5_ui.py`.

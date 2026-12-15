@@ -67,14 +67,17 @@ def test_production_mode_manual_spec_and_auto_record(qtbot, live):
     pp.auto_check.setChecked(True)
     pp.enable_check.setChecked(True)
     qtbot.waitUntil(lambda: pp.last_verdict is not None and pp.last_verdict.value == "PASS", timeout=4000)
-    assert pp.verdict_label.text() == "GEÇ"
+    # v0.22 (Faz 5): hızlı tek nokta ölçek doğrulanmış kalibrasyon değildir → GEÇ verilmez
+    assert pp.verdict_label.text() == "DOĞRULANMADI"
     qtbot.waitUntil(lambda: len(win.workspace.measurements()) == 1, timeout=10000)   # kararlı → bir kayıt
-    assert _last_data(win)["production"]["verdict"] == "PASS"
-    assert pp.counters.total == 1
+    prod = _last_data(win)["production"]
+    assert prod["verdict"] == "PASS" and prod["qc_status"] == "UNVERIFIED" and not prod["gate"]["validated"]
+    assert pp.counters.total == 1 and pp.counters.by_status == {"UNVERIFIED": 1}
     qtbot.wait(800)
     assert len(win.workspace.measurements()) == 1          # aynı kablo tekrar kaydedilmez
     pp.nominal.setValue(20.0)
-    qtbot.waitUntil(lambda: pp.verdict_label.text() == "KAL", timeout=3000)
+    qtbot.waitUntil(lambda: pp.verdict_label.text() == "UYARI", timeout=3000)   # sınır dışı ama KAL kesin değil
+    assert pp.last_verdict.value == "FAIL"
 
 
 def test_production_spec_from_expected_catalog_entry(qtbot, live):

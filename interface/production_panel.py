@@ -1,4 +1,8 @@
-"""v0.17 Üretim modu paneli: büyük GEÇ / KAL göstergesi, sayaçlar, sesli uyarı ve otomatik kayıt."""
+"""v0.17 Üretim modu paneli: büyük GEÇ / KAL göstergesi, sayaçlar, sesli uyarı ve otomatik kayıt.
+
+v0.22 (Faz 5): gösterilen karar kalite durumudur (GEÇ / UYARI / KAL / DOĞRULANMADI). Doğrulanmış kalibrasyon
+yoksa (ör. hızlı tek nokta ölçek) GEÇ verilmez; sınır dışı görünen ölçüm KAL yerine UYARI olur. Ölçüm kararı
+(``measurement.production.Verdict``) kayıtta ayrıca saklanır."""
 
 from __future__ import annotations
 
@@ -6,7 +10,8 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDoubleSpinBox, QGridLayout, QGroupBox,
                              QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
-from measurement.production import AutoRecorder, Counters, Spec, Verdict, decide
+from measurement.production import AutoRecorder, Spec, Verdict, decide
+from quality_control.qc import CalibrationGate, QcCounters, QcStatus, from_production
 
 
 class ProductionPanel(QWidget):
@@ -16,10 +21,13 @@ class ProductionPanel(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.expected_spec_provider = lambda: None     # ana pencere: beklenen katalog kablosunun aralığı
-        self.counters = Counters()
+        self.gate_provider = lambda: None              # ana pencere: CalibrationGate (Faz 5)
+        self.counters = QcCounters()
         self.auto = AutoRecorder()
         self.last_verdict: Verdict | None = None
-        self._last_sound: Verdict | None = None
+        self.last_qc: QcStatus | None = None
+        self.last_qc_reasons: list[str] = []
+        self._last_sound: QcStatus | None = None
 
         self.enable_check = QCheckBox("Üretim modunu aç")
         self.src_catalog = QRadioButton("Sınır: beklenen kablonun katalog aralığı")
@@ -42,16 +50,16 @@ class ProductionPanel(QWidget):
         self.value_label.setWordWrap(True)
         self.counter_label = QLabel(self.counters.text_tr())
         self.auto_check = QCheckBox("Kararlı ölçümü otomatik kaydet (her kablo bir kez)")
-        self.sound_check = QCheckBox("KAL ve BELİRSİZ için sesli uyarı")
+        self.sound_check = QCheckBox("KAL ve UYARI için sesli uyarı")
         self.sound_check.setChecked(True)
         self.reset_button = QPushButton("Sayaçları sıfırla")
         note = QLabel("Karar kuralı: ölçüm ± belirsizlik aralığı sınırların tamamen içindeyse GEÇ, tamamen "
-                      "dışındaysa KAL, sınırı kesiyorsa BELİRSİZ. mm ölçek gereklidir. Doğrulanmamış ölçekle "
-                      "verilen karar TAHMİNİDİR.")
+                      "dışındaysa KAL, sınırı kesiyorsa UYARI. Doğrulanmış kalibrasyon yoksa (hızlı ölçek) GEÇ "
+                      "verilmez: DOĞRULANMADI; sınır dışı görünen ölçüm UYARI olur. Sınır yoksa DOĞRULANMADI.")
         note.setWordWrap(True)
         note.setProperty("role", "muted")
 
-        box = QGroupBox("Üretim modu (GEÇ / KAL)")
+        box = QGroupBox("Üretim modu (GEÇ / UYARI / KAL / DOĞRULANMADI)")
         g = QGridLayout(box)
         g.addWidget(self.enable_check, 0, 0, 1, 2)
         g.addWidget(self.src_catalog, 1, 0, 1, 2)
@@ -78,7 +86,7 @@ class ProductionPanel(QWidget):
         self.nominal.valueChanged.connect(lambda _: self._spec_changed())
         self.tol.valueChanged.connect(lambda _: self._spec_changed())
         self.enable_check.toggled.connect(lambda on: (self.auto.reset(), self._paint(None if not on else
-                                                                                       self.last_verdict)))
+                                                                                       self.last_qc)))
         self._spec_changed()
 
     # ------------------------------------------------------------------
@@ -99,7 +107,7 @@ class ProductionPanel(QWidget):
     def refresh_spec(self) -> None:
         self._spec_changed()
 
-    def _paint(self, v: Verdict | None) -> None:
+    def _paint(self, v: QcStatus | None) -> None:
         from core.i18n import tr
         text = "—" if v is None else tr(v.label_tr, getattr(self, "lang", "tr"))
         color = "#6b6b6b" if v is None else v.color
@@ -108,25 +116,31 @@ class ProductionPanel(QWidget):
                                          " border-radius: 8px;")
 
     def reset_counters(self) -> None:
-        self.counters = Counters()
+        self.counters = QcCounters()
         self.counter_label.setText(self.counters.text_tr())
         self.auto.reset()
 
-    def update_result(self, result) -> Verdict | None:
-        """Her canlı analiz sonucunda çağrılır. Dönen karar (mod kapalıysa None)."""
+    def update_result(self, result) -> QcStatus | None:
+        """Her canlı analiz sonucunda çağrılır. Dönen kalite durumu (mod kapalıysa None)."""
         if not self.enable_check.isChecked() or result is None:
             return None
         mm = result.diameter_mm
-        v = decide(mm.value, mm.expanded_uncertainty, self.spec())
-        self.last_verdict = v
+        verdict = decide(mm.value, mm.expanded_uncertainty, self.spec())
+        gate = self.gate_provider() or CalibrationGate.none()
+        v, reasons = from_production(verdict, gate)
+        self.last_verdict = verdict
+        self.last_qc = v
+        self.last_qc_reasons = reasons
         self._paint(v)
+        self.verdict_label.setToolTip("\n".join(reasons))
         if mm.value is not None:
             est = "" if mm.status.value == "OK" else "  (TAHMİNİ)"
             u = f" ± {mm.expanded_uncertainty:.3f}" if mm.expanded_uncertainty is not None else ""
-            self.value_label.setText(f"{mm.value:.3f}{u} mm{est}".replace(".", ","))
+            why = f"\n{reasons[-1]}" if reasons else ""
+            self.value_label.setText(f"{mm.value:.3f}{u} mm{est}".replace(".", ",") + why)
         else:
             self.value_label.setText("mm değer yok")
-        if self.sound_check.isChecked() and v in (Verdict.FAIL, Verdict.UNCERTAIN) and v != self._last_sound:
+        if self.sound_check.isChecked() and v in (QcStatus.FAIL, QcStatus.WARNING) and v != self._last_sound:
             QApplication.beep()
         self._last_sound = v
         stable = bool((getattr(result, "track", None) or {}).get("stable"))
@@ -137,7 +151,7 @@ class ProductionPanel(QWidget):
             self.record_requested.emit()
         return v
 
-    def count_manual(self, v: Verdict | None) -> None:
+    def count_manual(self, v: QcStatus | None) -> None:
         """Elle kaydedilen ölçüm de sayaca girer."""
         if v is not None and self.enable_check.isChecked():
             self.counters.add(v)
@@ -147,6 +161,10 @@ class ProductionPanel(QWidget):
         if not self.enable_check.isChecked() or self.last_verdict is None:
             return None
         s = self.spec()
+        gate = self.gate_provider()
         return {"verdict": self.last_verdict.value, "verdict_tr": self.last_verdict.label_tr,
+                "qc_status": self.last_qc.value if self.last_qc else None,
+                "qc_status_tr": self.last_qc.label_tr if self.last_qc else None, "qc_reasons": self.last_qc_reasons,
+                "gate": gate.as_dict() if gate is not None else None,
                 "spec": None if s is None else {"lower_mm": s.lower_mm, "upper_mm": s.upper_mm, "label": s.label},
-                "counters": {"total": self.counters.total, **self.counters.by_verdict}}
+                "counters": {"total": self.counters.total, **self.counters.by_status}}

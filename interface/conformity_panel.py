@@ -8,6 +8,11 @@
   toleransı şartname değildir (SINIR_YOK).
 
 Panel algoritma içermez; hesaplar ``diameter.shape`` ve ``catalog.compare`` modüllerindedir.
+
+v0.22 (Faz 5): karşılaştırmalar ``quality_control`` ile tek bir kalite kararına (GEÇ / UYARI / KAL /
+DOĞRULANMADI) bağlanır. Kalibrasyon doğrulanmamışsa GEÇ verilmez; kaynakta sınır yoksa büyüklük DOĞRULANMADI'dır.
+Son uç kesit analizi (``set_section``) varsa damar sayısı, damar yalıtımı ve dış kılıf en ince kalınlığı da
+karşılaştırılır.
 """
 
 from __future__ import annotations
@@ -32,7 +37,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from catalog.compare import Comparison, Verdict, compare_product
+from catalog.compare import Comparison, Verdict
+from quality_control.evaluate import product_comparisons
+from quality_control.qc import CalibrationGate, QcReport, QcStatus, evaluate, from_comparison
 from core.types import UNIT_MM, MeasuredValue
 from diameter.shape import MIN_ROTATIONS, ShapeResult, confirm_face_perpendicular, ovality_from_rotations
 
@@ -48,7 +55,8 @@ VERDICT_SHORT = {
     Verdict.UYGUN_BELIRSIZLIKSIZ: "Uygun (U yok)", Verdict.UYGUN_DEGIL_BELIRSIZLIKSIZ: "Uygun değil (U yok)",
     Verdict.SINIR_YOK: "Sınır yok", Verdict.OLCUM_YOK: "Ölçüm yok",
 }
-QUANTITY_TR = {"outer_diameter": "Dış çap", "ovality": "Ovalite"}
+QUANTITY_TR = {"outer_diameter": "Dış çap", "ovality": "Ovalite", "core_count": "Damar sayısı",
+               "sheath_min": "Dış kılıf en ince"}
 
 
 def _fmt(v: float | None, nd: int = 3) -> str:
@@ -73,6 +81,11 @@ class ConformityPanel(QGroupBox):
         self.rotations: list[tuple[float, MeasuredValue]] = []
         self.rotation_shape: ShapeResult | None = None
         self.comparisons: list[Comparison] = []
+        self.labels: list[str] = []
+        self.section = None                        # son uç kesit sonucu (CrossSectionResult) | None
+        self.qc_report: QcReport | None = None
+        self.gate_provider: Callable[[], CalibrationGate | None] = lambda: None
+        self.rules_provider: Callable[[], dict] = lambda: {}
         self.on_log: Callable[[str], None] = lambda _t: None
 
         v = QVBoxLayout(self)
@@ -110,8 +123,14 @@ class ConformityPanel(QGroupBox):
         self.rot_label.setWordWrap(True)
         v.addWidget(self.rot_label)
 
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Büyüklük", "Ölçülen", "Sınır", "Karar", "Sınırın kaynağı"])
+        self.qc_label = QLabel("Kalite kararı: —")
+        self.qc_label.setAlignment(Qt.AlignCenter)
+        self.qc_label.setWordWrap(True)
+        self._paint_qc(None)
+        v.addWidget(self.qc_label)
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["Büyüklük", "Ölçülen", "Sınır", "Karar", "Sınırın kaynağı",
+                                              "Kalite"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
@@ -124,7 +143,7 @@ class ConformityPanel(QGroupBox):
         v.addWidget(self.notes_label)
         note = QLabel("Karar yalnızca kaynak belgede yazan sınırla verilir (ölçüm belirsizliği dahil). Kaynak "
                       "yalnızca yaklaşık dış çap veriyorsa sonuç \"sınır yok\" olur; eşleştirme toleransı "
-                      "şartname değildir.")
+                      "şartname değildir. Doğrulanmış kalibrasyon yoksa GEÇ verilmez (DOĞRULANMADI).")
         note.setWordWrap(True)
         note.setProperty("role", "muted")
         v.addWidget(note)
@@ -154,6 +173,16 @@ class ConformityPanel(QGroupBox):
     def update_result(self, result) -> None:
         self.result = result
         self.refresh()
+
+    def set_section(self, section) -> None:
+        """Son uç kesit analizi (damar sayısı, yalıtım, kılıf karşılaştırması için). None → temizle."""
+        self.section = section
+        self.refresh()
+
+    def _paint_qc(self, st: QcStatus | None) -> None:
+        color = "#6b6b6b" if st is None else st.color
+        self.qc_label.setStyleSheet(f"background: {color}; color: white; font-size: 16pt; font-weight: bold; "
+                                    "border-radius: 6px; padding: 4px;")
 
     # ------------------------------------------------------- döndürerek ovalite
     def add_rotation(self, angle_deg: float | None = None) -> bool:
@@ -213,6 +242,10 @@ class ConformityPanel(QGroupBox):
         self.add_rot_btn.setEnabled(r is not None and r.kind is not None and r.kind.value == "SIDE")
         if self.product is None:
             self.comparisons = []
+            self.labels = []
+            self.qc_report = None
+            self.qc_label.setText("Kalite kararı: — (ürün seçilmedi)")
+            self._paint_qc(None)
             self._fill([])
             self.notes_label.setText("")
             return
@@ -222,11 +255,27 @@ class ConformityPanel(QGroupBox):
         elif r is not None and shape is not None and shape.view == "ROUND":
             dia = shape.d_mean                 # uç kesit: elipsin ortalama çapı
         oval = shape.ovality_pct if shape is not None and shape.ovality_pct.value is not None else None
-        self.comparisons = compare_product(self.product, dia, oval)
-        self._fill(self.comparisons)
-        notes = []
-        for c in self.comparisons:
-            notes += [f"{QUANTITY_TR.get(c.quantity, c.quantity)}: {n}" for n in c.notes]
+        try:
+            rules = self.rules_provider() or {}
+        except ValueError as exc:                  # bozuk kural dosyası: kural yok sayılır, neden yazılır
+            log.error("Kalite kuralları okunamadı: %s", exc)
+            rules = {}
+        rows = product_comparisons(self.product, dia, oval, self.section, rules)
+        gate = self.gate_provider()
+        self.comparisons = [r[0] for r in rows]
+        self.labels = [r[1] for r in rows]
+        checks = [from_comparison(c, label, gate, required=req, low_confidence=low) for c, label, req, low in rows]
+        self.qc_report = evaluate(checks, gate, self.product.id)
+        st = self.qc_report.overall
+        self.qc_label.setText(f"Kalite kararı: {st.label_tr}")
+        self.qc_label.setToolTip(self.qc_report.summary_tr())
+        self._paint_qc(st)
+        self._fill(self.comparisons, checks)
+        notes = list(self.qc_report.reasons)
+        for c, label in zip(self.comparisons, self.labels):
+            notes += [f"{label}: {n}" for n in c.notes]
+        for ch in checks:
+            notes += [f"{ch.label_tr}: {n}" for n in ch.reasons]
         self.notes_label.setText("\n".join(dict.fromkeys(notes)))
 
     @staticmethod
@@ -259,28 +308,39 @@ class ConformityPanel(QGroupBox):
         lines += list(shape.notes)
         return "\n".join(lines)
 
-    def _fill(self, comps: list[Comparison]) -> None:
+    def _fill(self, comps: list[Comparison], checks=()) -> None:
         rows = []
-        for c in comps:
+        checks = list(checks) + [None] * (len(comps) - len(checks))
+        for c, ch in zip(comps, checks):
             val = "—" if c.value is None else (f"{_fmt(c.value)} {c.unit}" + (
                 f" ± {_fmt(c.expanded_uncertainty)}" if c.expanded_uncertainty is not None else ""))
             if c.lower is None and c.upper is None:
                 lim = "—"
             elif c.quantity == "ovality":
                 lim = f"≤ {_fmt(c.upper, 1)} %"
+            elif c.quantity == "core_count":
+                lim = f"= {c.lower:.0f}"
+            elif c.upper is None:
+                lim = f"≥ {_fmt(c.lower, 3)} mm"
             else:
                 lim = f"{_fmt(c.lower, 2) if c.lower is not None else '—'} – {_fmt(c.upper, 2) if c.upper is not None else '—'} mm"
-            rows.append((QUANTITY_TR.get(c.quantity, c.quantity), val, lim, c.verdict, c.limit_source or "—"))
+            if c.quantity == "core_count" and c.value is not None:
+                val = f"{c.value:.0f}"
+            name = ch.label_tr if ch is not None else QUANTITY_TR.get(c.quantity, c.quantity)
+            rows.append((name, val, lim, c.verdict, c.limit_source or "—", ch.status if ch is not None else None))
         if rows == self._last_rows:                # canlı akışta gereksiz yeniden çizimi önle
             return
         self._last_rows = rows
         self.table.setRowCount(len(rows))
-        for i, (q, val, lim, verdict, src) in enumerate(rows):
-            for j, text in enumerate((q, val, lim, VERDICT_SHORT.get(verdict, verdict.value), src)):
+        for i, (q, val, lim, verdict, src, st) in enumerate(rows):
+            for j, text in enumerate((q, val, lim, VERDICT_SHORT.get(verdict, verdict.value), src,
+                                      "—" if st is None else st.label_tr)):
                 it = QTableWidgetItem(text)
                 if j == 3:
                     it.setForeground(QColor(VERDICT_COLORS.get(verdict, "#222222")))
                     it.setToolTip(verdict.label_tr)
+                if j == 5 and st is not None:
+                    it.setForeground(QColor(st.color))
                 self.table.setItem(i, j, it)
 
     def as_dict(self) -> dict[str, Any] | None:
@@ -290,6 +350,7 @@ class ConformityPanel(QGroupBox):
             return None
         return {"product_id": self.product.id if self.product is not None else None,
                 "comparisons": [c.as_dict() for c in self.comparisons],
+                "qc": self.qc_report.as_dict() if self.qc_report is not None else None,
                 "shape": shape.as_dict() if shape is not None else None,
                 "rotations": [{"angle_deg": a, "value": d.value, "unit": d.unit} for a, d in self.rotations],
                 "face_perpendicular_confirmed": self.perp_check.isChecked() if shape is not None and

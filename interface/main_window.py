@@ -258,11 +258,13 @@ class MainWindow(QMainWindow):
         self.analysis_panel.scale_provider = self._scale_for
         self.analysis_panel.catalog_provider = lambda: self.catalog
         self.analysis_panel.expected_cores_provider = self._expected_cores
+        self.analysis_panel.analysis_finished.connect(self._on_analysis_finished)
         self.tabs.addTab(_scroll(self.analysis_panel), "Analiz")
         # v0.17: üretim modu (GEÇ / KAL)
         from interface.production_panel import ProductionPanel
         self.production_panel = ProductionPanel()
         self.production_panel.expected_spec_provider = self._expected_spec
+        self.production_panel.gate_provider = self.calibration_gate
         self.production_panel.record_requested.connect(self._auto_record)
         self.production_panel.log.connect(lambda t: self.log_event(t))
         self.tabs.addTab(_scroll(self.production_panel), "Üretim")
@@ -489,6 +491,7 @@ class MainWindow(QMainWindow):
         m_meas.addSeparator()
         m_meas.addAction("Kalibrasyon…", self.open_calibration)
         m_meas.addAction("Manuel ölçüm (iki nokta, çok nokta, çember, çizgi profili)…", self.open_manual_measure)
+        m_meas.addAction("Kalite kuralları (yalıtım / kılıf en ince kalınlık, kaynaklı)…", self.open_qc_rules)
         m_meas.addAction("Doğrulama sihirbazı (%90 hedefi, Gage R&R)…", self.open_validation)
         m_meas.addAction("SPC kontrol kartı (X̄–R, Cp/Cpk)…", self.open_spc)
         self.menu_meas = m_meas
@@ -829,6 +832,8 @@ class MainWindow(QMainWindow):
         v.addWidget(quality_box)
         self.conformity_panel = ConformityPanel()
         self.conformity_panel.on_log = self.log_event
+        self.conformity_panel.gate_provider = self.calibration_gate
+        self.conformity_panel.rules_provider = self.qc_rules
         v.addWidget(self.conformity_panel)
         v.addStretch(1)
 
@@ -1000,9 +1005,9 @@ class MainWindow(QMainWindow):
         prod = self.production_panel.as_dict()
         if prod:
             live["production"] = prod
-            if not getattr(self, "_auto_recording", False):
-                from measurement.production import Verdict
-                self.production_panel.count_manual(Verdict(prod["verdict"]))
+            if not getattr(self, "_auto_recording", False) and prod.get("qc_status"):
+                from quality_control.qc import QcStatus
+                self.production_panel.count_manual(QcStatus(prod["qc_status"]))
         self._auto_recording = False
         if self.current_operator():
             live["operator"] = self.current_operator()
@@ -1228,6 +1233,36 @@ class MainWindow(QMainWindow):
         set_active(a)
         if a.as_dict() != ModelAssignment().as_dict():
             self.controller.reload_detector()     # analiz iş parçacığı varsayılan atamayla başlamış olabilir
+
+    # ------------------------------------------------------------ Faz 5: kalite kararı
+    def calibration_gate(self):
+        """Kalite kararının dayandığı kalibrasyon durumu (GEÇ yalnız doğrulanmış, geçerli kalibrasyonla)."""
+        from quality_control.qc import CalibrationGate
+
+        return CalibrationGate.from_scale(getattr(self, "scale", None), getattr(self, "calibration_validity", None))
+
+    def qc_rules(self) -> dict:
+        from quality_control.rules import load_rules
+
+        return load_rules(Path(self.config.paths.results_dir))
+
+    def open_qc_rules(self):
+        from interface.qc_rules_dialog import QcRulesDialog
+
+        if getattr(self, "qc_rules_dialog", None) is None:
+            d = QcRulesDialog(Path(self.config.paths.results_dir), parent=self)
+            d.rules_changed.connect(self.conformity_panel.refresh)
+            d.log.connect(self.log_event)
+            d.log.connect(lambda msg: self.workspace.log("KALITE_KURALI", msg))
+            self.qc_rules_dialog = d
+        self.qc_rules_dialog.reload()
+        self.qc_rules_dialog.show()
+        self.qc_rules_dialog.raise_()
+        return self.qc_rules_dialog
+
+    def _on_analysis_finished(self, kind: str, ok: bool) -> None:
+        if kind == "section":
+            self.conformity_panel.set_section(self.analysis_panel.last_section if ok else None)
 
     def open_model_cards(self):
         from interface.model_cards_dialog import ModelCardsDialog

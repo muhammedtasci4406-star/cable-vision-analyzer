@@ -188,6 +188,28 @@ def _quality_text(res: dict) -> str:
     return s
 
 
+def _qc_story(qc: dict, st: dict) -> list:
+    """Faz 5: kalite kararı (GEÇ / UYARI / KAL / DOĞRULANMADI) ve büyüklük tablosu."""
+    out = [Paragraph(f"Kalite kararı: {_esc(qc.get('overall_tr') or qc.get('overall'))}", st["h2"])]
+    gate = qc.get("gate") or {}
+    if gate:
+        out.append(Paragraph("Kalibrasyon: " + _esc(gate.get("calibration_id") or "yok") + (
+            " (doğrulanmış)" if gate.get("validated") else " (DOĞRULANMAMIŞ: GEÇ verilmez)"), st["small"]))
+    rows = [["Büyüklük", "Ölçülen", "Sınır", "Durum", "Kaynak"]]
+    for c in qc.get("checks") or []:
+        val = "—" if c.get("value") is None else f"{_num(c['value'])} {c.get('unit') or ''}" + (
+            f" ± {_num(c['expanded_uncertainty'])}" if c.get("expanded_uncertainty") is not None else "")
+        lo, hi = c.get("lower"), c.get("upper")
+        lim = "—" if lo is None and hi is None else f"{_num(lo) if lo is not None else '—'} … {_num(hi) if hi is not None else '—'}"
+        rows.append([c.get("label_tr") or c.get("key"), val, lim,
+                     (c.get("status_tr") or "") + ("" if c.get("required", True) else " (bilgi)"),
+                     Paragraph(_esc((c.get("source") or "—")[:160]), st["small"])])
+    out.append(_table(rows, st, [4.2 * cm, 3.4 * cm, 2.8 * cm, 2.8 * cm, 4.2 * cm]))
+    for r in qc.get("reasons") or []:
+        out.append(Paragraph("• " + _esc(r), st["small"]))
+    return out
+
+
 def _measurement_story(db, m: dict, st: dict) -> list:
     data = json.loads(m.get("data") or "{}")
     res = data.get("result") or {}
@@ -244,10 +266,16 @@ def _measurement_story(db, m: dict, st: dict) -> list:
         spec = prod.get("spec") or {}
         story.append(Paragraph("Üretim kararı", st["h2"]))
         story.append(_kv([
-            ("Karar", prod.get("verdict_tr") or prod.get("verdict") or "—"),
+            ("Kalite durumu", prod.get("qc_status_tr") or "—"),
+            ("Ölçüm kararı", prod.get("verdict_tr") or prod.get("verdict") or "—"),
             ("Sınır", f"{_num(spec.get('lower_mm'))} – {_num(spec.get('upper_mm'))} mm "
                       f"{('(' + spec['label'] + ')') if spec.get('label') else ''}" if spec else "—"),
         ], st))
+        for r in prod.get("qc_reasons") or []:
+            story.append(Paragraph("Neden: " + _esc(r), st["small"]))
+    qc = (res.get("conformity") or {}).get("qc")
+    if qc:
+        story += _qc_story(qc, st)
     if res.get("operator"):
         story.append(Paragraph("Ölçen: " + _esc(res["operator"]), st["small"]))
 

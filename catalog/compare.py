@@ -54,7 +54,7 @@ class Verdict(str, Enum):
 
 @dataclass(frozen=True)
 class Comparison:
-    quantity: str                       # outer_diameter | ovality
+    quantity: str                       # outer_diameter | ovality | core_count | insulation_min_<i> | sheath_min
     verdict: Verdict
     product_id: str
     value: float | None
@@ -138,6 +138,54 @@ def compare_ovality(p: ProductRecord, ovality_pct: MeasuredValue | None) -> Comp
                  "kontrol edilmeli")
     return Comparison("ovality", decide(v, U, None, lim), p.id, v, UNIT_PCT, U, 0.0, lim,
                       _source(p, "ovality_max_pct"), tuple(notes))
+
+
+def compare_core_count(p: ProductRecord, n_cores: int | None, low_confidence: bool = True) -> Comparison:
+    """Damar sayısı: kaynaktaki ``core_count`` ile tam eşitlik. Otomatik damar sayımı doğrulanmamış
+    (LOW_CONFIDENCE) olduğundan eşitlik en fazla "belirsizliksiz uygun" olur, fark "belirsiz" sayılır."""
+    want = p["core_count"]
+    src = _source(p, "core_count")
+    if want is None:
+        return Comparison("core_count", Verdict.SINIR_YOK, p.id, n_cores, "adet", None, None, None, src,
+                          ("Kaynakta damar sayısı yok",))
+    if n_cores is None:
+        return Comparison("core_count", Verdict.OLCUM_YOK, p.id, None, "adet", None, want, want, src,
+                          ("Uç kesitte damar sayılmadı",))
+    same = int(n_cores) == int(want)
+    if low_confidence:
+        v = Verdict.UYGUN_BELIRSIZLIKSIZ if same else Verdict.BELIRSIZ
+        notes = ("Otomatik damar sayımı doğrulanmamış (düşük güvenli): operatör onayı gerekir",)
+    else:
+        v = Verdict.UYGUN if same else Verdict.UYGUN_DEGIL
+        notes = ()
+    return Comparison("core_count", v, p.id, float(n_cores), "adet", None, float(want), float(want), src, notes)
+
+
+THICKNESS_FIELDS = {"insulation": "insulation_thickness_mm", "sheath": "sheath_thickness_mm"}
+
+
+def compare_min_thickness(p: ProductRecord, quantity: str, t_min_mm: MeasuredValue | None, rule=None,
+                          label: str | None = None) -> Comparison:
+    """En ince yalıtım / kılıf kalınlığı. Alt sınır = kural(nominal); ``rule``: ``quality_control.rules``.
+
+    Nominal kalınlık sınır DEĞİLDİR: kural yoksa (veya kaynakta nominal yoksa) ``SINIR_YOK``."""
+    fld = THICKNESS_FIELDS[quantity]
+    q = label or f"{quantity}_min"
+    nominal = p[fld]
+    v, U, notes = _measured(t_min_mm, UNIT_MM)
+    src = _source(p, fld)
+    if nominal is None:
+        return Comparison(q, Verdict.SINIR_YOK, p.id, v, UNIT_MM, U, None, None, src,
+                          tuple(["Kaynakta nominal kalınlık yok"] + notes))
+    if rule is None:
+        return Comparison(q, Verdict.SINIR_YOK, p.id, v, UNIT_MM, U, None, None, src, tuple(
+            [f"Nominal {nominal:g} mm kaynakta var ama en ince nokta için kaynaklı kural tanımlı değil "
+             "(nominal değer sınır değildir; Kalite kuralları penceresinden standarttaki kuralı girin)"] + notes))
+    lo = rule.lower_mm(nominal)
+    src = f"{src}; kural: {rule.text_tr}"
+    if v is None:
+        return Comparison(q, Verdict.OLCUM_YOK, p.id, None, UNIT_MM, None, lo, None, src, tuple(notes))
+    return Comparison(q, decide(v, U, lo, None), p.id, v, UNIT_MM, U, lo, None, src, tuple(notes))
 
 
 def compare_product(p: ProductRecord, diameter_mm: MeasuredValue | None = None,

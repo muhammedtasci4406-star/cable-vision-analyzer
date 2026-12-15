@@ -92,6 +92,16 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.22 (CVA 1.0 Faz 5 — kalite kararı)
+
+Uygunluk panelinde ve üretim modunda karar artık dört durumludur: **GEÇ / UYARI / KAL / DOĞRULANMADI**.
+Doğrulanmış kalibrasyon yoksa (ör. hızlı tek nokta ölçek) **GEÇ verilmez**; sınır dışı görünen ölçüm KAL yerine
+UYARI olur. Katalogda kaynaklı sınır yoksa o büyüklük DOĞRULANMADI'dır (nominal değer veya eşleştirme toleransı
+sınır sayılmaz). Son uç kesit analizi varsa damar sayısı, damar yalıtımı ve **dış kılıf** en ince kalınlığı da
+karşılaştırılır. Kalınlık için alt sınır, standardınızdaki kural ve kaynağıyla **Ölçüm → Kalite kuralları…**
+penceresinden girilir (`results/qc_kurallari.json`); program bu sayıları kendisi doldurmaz. PDF raporunda
+kalite kararı tablosu vardır. Sentetik sonuçlar `rapor/FAZ5_RAPORU_v022.md` dosyasındadır.
+
 ### v0.21 (CVA 1.0 Faz 4 — ileri analiz)
 
 Uç kesit analizi her damar için **yalıtım kalınlığını** iletken merkezinden 360 ışınla ölçer: en ince / ortalama /
