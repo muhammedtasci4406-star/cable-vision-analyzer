@@ -58,11 +58,15 @@ class ValidationDialog(QDialog):
         self.table.verticalHeader().setVisible(False)
 
         self.ref_spin = QDoubleSpinBox(decimals=3, minimum=0.1, maximum=200.0, value=10.0, suffix=" mm")
+        self.res_spin = QDoubleSpinBox(decimals=3, minimum=0.0, maximum=1.0, singleStep=0.005, value=0.01,
+                                       suffix=" mm")
+        self.res_spin.setToolTip("Referans aletin çözünürlüğü (kumpas 0,01 / 0,02 mm, mikrometre 0,001 mm). "
+                                 "Ölçümün belirsizlik beyanını (En) sınamak için kullanılır; 0 = bilinmiyor.")
         self.ref_button = QPushButton("Seçili numuneye dış çap referansı ekle")
         self.cores_spin = QSpinBox(minimum=1, maximum=61, value=3)
         self.cores_button = QPushButton("Damar sayısı referansı ekle")
         rb = QHBoxLayout()
-        for w in (QLabel("Referans Ø:"), self.ref_spin, self.ref_button, QLabel("  Damar:"), self.cores_spin,
+        for w in (QLabel("Referans Ø:"), self.ref_spin, QLabel("çözünürlük:"), self.res_spin, self.ref_button, QLabel("  Damar:"), self.cores_spin,
                   self.cores_button):
             rb.addWidget(w)
         rb.addStretch(1)
@@ -141,7 +145,7 @@ class ValidationDialog(QDialog):
         sid = self._need_sample()
         if sid is not None:
             self.db.add_reference(sid, "dis_cap", self.ref_spin.value(), instrument="kumpas/mikrometre",
-                                  operator=self.operator_provider() or "")
+                                  resolution=self.res_spin.value() or None, operator=self.operator_provider() or "")
             self.recompute()
 
     def on_add_cores(self) -> None:

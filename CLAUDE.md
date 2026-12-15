@@ -227,3 +227,12 @@
   SONUNA eklenir (basit mod 3. indeksteki yakalama sekmesine güvenir). Yalnız dosya çalışma alanında oluşturulur.
 - `reports/excel_report.py` (openpyxl), `reports/pdf_report.py` `_thickness_chart` / `_thickness_table`.
 - Testler: `tests/unit/test_v23_faz6.py`, `tests/integration/test_v23_faz6_ui.py`.
+
+## v0.24 (15.12.2026): CVA 1.0 Faz 7 (doğrulama)
+- `validation/gage.py`: `reference_expanded_u(refs)` (çözünürlük r/√12 + ortalamanın std hatası, k=2; ikisi de yoksa
+  None, 0 uydurulmaz), GageReport `en_rate` (|e| ≤ √(U² + U_ref²), hedef EN_TARGET 0.95), `n_without_u`,
+  `by_calibration` (scale_id → n, bias, max|e|). Validation dialog çözünürlük alanı; PDF'de iki yeni satır.
+- `validation/performance.py` + `tools/benchmark_performance.py`: BUDGET_MS, sentetik kareler, veritabanı/Excel/göç
+  süreleri; md/json çıktı.
+- `docs/V024_DOGRULAMA_VE_KABUL.md`: kampanya ve Windows kabul listesi.
+- Testler: `tests/unit/test_v24_faz7.py`.

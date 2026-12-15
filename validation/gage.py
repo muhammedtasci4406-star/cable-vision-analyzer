@@ -93,6 +93,9 @@ class GageReport:
     catalog_top1: RateResult | None = None
     catalog_top3: RateResult | None = None
     core_count: RateResult | None = None
+    en_rate: RateResult | None = None        # Faz 7: |hata| ≤ √(U² + U_ref²) oranı (En ≤ 1), hedef %95
+    n_without_u: int = 0                     # belirsizlik beyanı olmayan mm ölçümü
+    by_calibration: dict = field(default_factory=dict)   # kalibrasyon kimliği → {"n", "bias_mm", "max_abs_mm"}
     notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -100,7 +103,9 @@ class GageReport:
                                             "sigma_repeat_mm", "sigma_reprod_mm", "sigma_grr_mm", "pct_grr",
                                             "ndc", "notes")}
         d["tolerance"] = self.tolerance.as_dict()
-        for k in ("catalog_top1", "catalog_top3", "core_count"):
+        d["n_without_u"] = self.n_without_u
+        d["by_calibration"] = self.by_calibration
+        for k in ("catalog_top1", "catalog_top3", "core_count", "en_rate"):
             v = getattr(self, k)
             d[k] = v.as_dict() if v else None
         d["settings"] = vars(self.settings)
@@ -127,6 +132,15 @@ class GageReport:
                          f"{_f(self.sigma_reprod_mm, 4)} mm, σ_GRR {_f(self.sigma_grr_mm, 4)} mm"
                          + (f", %GRR (toleransa göre) %{self.pct_grr:.1f}" if self.pct_grr is not None else "")
                          + (f", ndc {self.ndc}" if self.ndc is not None else ""))
+        if self.en_rate is not None and self.en_rate.n:
+            e = self.en_rate
+            lines.append(f"Belirsizlik beyanı tutarlılığı (En ≤ 1): {e.k}/{e.n} = %{100 * e.rate:.1f} "
+                         f"(%95 aralık %{100 * e.ci[0]:.1f}–%{100 * e.ci[1]:.1f}) → %95 beklentisi: {e.verdict_tr}")
+        if self.n_without_u:
+            lines.append(f"{self.n_without_u} mm ölçümünde belirsizlik (U) kaydı yok; En hesabına girmedi.")
+        if len(self.by_calibration) > 1:
+            lines.append("Kalibrasyona göre yanlılık: " + "; ".join(
+                f"{k}: {v['bias_mm']:+.3f} mm (n={v['n']})" for k, v in sorted(self.by_calibration.items())))
         for name, r in (("Katalog top-1", self.catalog_top1), ("Katalog top-3", self.catalog_top3),
                         ("Damar sayısı", self.core_count)):
             if r is not None and r.n:
@@ -219,6 +233,29 @@ def _n_cores(m: dict) -> int | None:
     return int(n) if isinstance(n, int) else None
 
 
+EN_TARGET = 0.95      # k=2 genişletilmiş belirsizlik doğruysa |hata| ≤ U oranı ≈ %95 beklenir
+
+
+def reference_expanded_u(refs: list[dict]) -> float | None:
+    """Referans (kumpas/mikrometre) ortalamasının genişletilmiş belirsizliği U_ref (k=2), mm.
+
+    Çözünürlük ``resolution`` dikdörtgen dağılım (u = r/√12) sayılır; birden çok okuma varsa ortalamanın standart
+    hatası da eklenir. Çözünürlük ve tekrar yoksa ``None`` (bilinmiyor; 0 uydurulmaz, çağıran karar verir).
+    """
+    if not refs:
+        return None
+    vals = [r["value"] for r in refs]
+    res = [r.get("resolution") for r in refs if r.get("resolution")]
+    parts = []
+    if res:
+        parts.append(max(res) / math.sqrt(12.0))
+    if len(vals) > 1:
+        parts.append(stdev(vals) / math.sqrt(len(vals)))
+    if not parts:
+        return None
+    return 2.0 * math.sqrt(sum(p * p for p in parts))
+
+
 def analyze_workspace(db: Any, settings: GageSettings | None = None, sample_ids: list[int] | None = None,
                       project_id: int | None = None) -> GageReport:
     """Çalışma alanındaki (``ProjectDB``) numunelerden doğrulama raporu."""
@@ -236,14 +273,19 @@ def analyze_workspace(db: Any, settings: GageSettings | None = None, sample_ids:
     ref_vals: list[float] = []
     t1 = t3 = nc = 0
     ck = cn = 0
+    en_k = en_n = n_no_u = 0
+    by_cal: dict[str, list[float]] = {}
+    no_ref_u: set[str] = set()
     notes: list[str] = []
     for smp in samples:
         refs = db.references(smp["id"])
-        dref = [r["value"] for r in refs if r["quantity"] == "dis_cap"]
+        drefs = [r for r in refs if r["quantity"] == "dis_cap"]
+        dref = [r["value"] for r in drefs]
         cref = [int(r["value"]) for r in refs if r["quantity"] == "damar_sayisi"]
         ms = db.measurements(smp["id"])
         vals = [(m["session_id"], m["diameter_mm"]) for m in ms if m.get("diameter_mm") is not None]
         ref = mean(dref) if dref else None
+        U_ref = reference_expanded_u(drefs)
         n_pass = 0
         if ref is not None and vals:
             tol = s.tol(ref)
@@ -259,6 +301,22 @@ def analyze_workspace(db: Any, settings: GageSettings | None = None, sample_ids:
                 g.setdefault(ses, []).append(v)
             k += n_pass
             n += len(vals)
+            for m in ms:
+                v = m.get("diameter_mm")
+                if v is None:
+                    continue
+                e = v - ref
+                cal = m.get("scale_id") or "kimliksiz"
+                b = by_cal.setdefault(cal, [])
+                b.append(e)
+                U = m.get("u_mm")
+                if U is None or U <= 0:
+                    n_no_u += 1
+                    continue
+                en_n += 1
+                en_k += abs(e) <= math.hypot(U, U_ref or 0.0)
+            if not U_ref:
+                no_ref_u.add(smp["code"])
         cat_id = smp.get("catalog_id")
         if cat_id:
             for m in ms:
@@ -279,7 +337,14 @@ def analyze_workspace(db: Any, settings: GageSettings | None = None, sample_ids:
                               stdev(vv) if len(vv) > 1 else None,
                               (mean(vv) - ref) if (vv and ref is not None) else None, n_pass,
                               len({ses for ses, _ in vals})))
-    rep = GageReport(s, rows, rate_result(k, n, s.target, s.min_n), notes=notes)
+    rep = GageReport(s, rows, rate_result(k, n, s.target, s.min_n), notes=notes, n_without_u=n_no_u)
+    rep.by_calibration = {c: {"n": len(es), "bias_mm": mean(es), "max_abs_mm": max(abs(x) for x in es)}
+                          for c, es in by_cal.items()}
+    if en_n:
+        rep.en_rate = rate_result(en_k, en_n, EN_TARGET, s.min_n)
+        if no_ref_u:
+            notes.append("Referans çözünürlüğü girilmemiş numuneler (" + ", ".join(sorted(no_ref_u)) +
+                         "): referans belirsizliği 0 alındı, En sıkı hesaplandı.")
     if errs:
         rep.bias_mm = mean(errs)
         rep.error_std_mm = stdev(errs) if len(errs) > 1 else None

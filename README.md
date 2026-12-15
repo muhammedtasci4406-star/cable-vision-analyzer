@@ -92,6 +92,15 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.24 (CVA 1.0 Faz 7 — doğrulama)
+
+Gerçek doğruluğu ölçmek için kılavuz: `docs/V024_DOGRULAMA_VE_KABUL.md` (malzeme, kalibrasyon, 30 kablo × 5 tekrar
+kampanyası, sonuçların okunması, Windows kabul listesi). Doğrulama sihirbazına referans aletin **çözünürlüğü**
+girilir; rapor artık programın beyan ettiği belirsizliğin tutarlı olup olmadığını (**En ≤ 1** oranı, ≈ %95
+beklenir) ve yanlılığı **kalibrasyona göre** ayrı gösterir. Performans: `python -m tools.benchmark_performance`
+(sentetik görüntülerle süre tablosu, bütçe dışı iş varsa çıkış kodu 1). CVA 1.0 son raporu:
+`rapor/CVA10_SON_RAPOR_v024.md`.
+
 ### v0.23 (CVA 1.0 Faz 6 — veri ve raporlar)
 
 Çalışma alanı veritabanı artık **sürümlüdür** (Alembic). Eski bir veritabanı ilk açılışta önce yanına

@@ -62,7 +62,12 @@ def build_validation_report(rep: GageReport, path: str | Path, operator: str = "
                    ("Ayırt edilebilir kategori (ndc)", "—" if rep.ndc is None else str(rep.ndc)),
                    ("Katalog top-1", _pct(rep.catalog_top1)),
                    ("Katalog top-3", _pct(rep.catalog_top3)),
-                   ("Damar sayısı", _pct(rep.core_count))], st)]
+                   ("Damar sayısı", _pct(rep.core_count)),
+                   ("Belirsizlik beyanı tutarlılığı (En ≤ 1, beklenen ≈ %95)",
+                    _pct(rep.en_rate) + (f"; U kaydı olmayan {rep.n_without_u} ölçüm" if rep.n_without_u else "")),
+                   ("Kalibrasyona göre yanlılık", "; ".join(
+                       f"{k}: {v['bias_mm']:+.3f} mm (n={v['n']})" for k, v in sorted(rep.by_calibration.items()))
+                    or "—")], st)]
     rows = [["Numune", "Referans Ø (mm)", "n", "Ortalama (mm)", "Std (mm)", "Yanlılık (mm)", "Tolerans içi",
              "Oturum"]]
     for r in rep.rows:
