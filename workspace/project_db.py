@@ -7,6 +7,10 @@
 
 ``export_validation`` doğrulama aracının (``tools/evaluate_validation.py``) beklediği
 CSV'leri üretir; böylece uygulamada yapılan ölçümler doğrudan raporlanabilir.
+
+v0.23 (Faz 6): dosya veritabanı açılmadan önce ``database.migrate.upgrade`` çalışır (Alembic şema sürümü;
+eski veritabanı yedeklenip damgalanır). ``SCHEMA`` her zaman en son sürümle aynı tutulur (bellek içi
+veritabanı ve yeni dosya için); şema değişikliği yalnız yeni bir Alembic sürümüyle yapılır.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ CREATE TABLE IF NOT EXISTS measurement (
     id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES session(id), time TEXT, view TEXT,
     status TEXT, diameter_px REAL, diameter_mm REAL, u_mm REAL, mm_status TEXT, inner_px REAL, inner_mm REAL,
     scale_id TEXT, best_catalog_id TEXT, best_score REAL, best_family TEXT, expected_id TEXT,
-    expected_status TEXT, ai_score REAL, image_path TEXT, data TEXT);
+    expected_status TEXT, ai_score REAL, image_path TEXT, data TEXT, qc_status TEXT);
 CREATE TABLE IF NOT EXISTS reference (
     id INTEGER PRIMARY KEY, sample_id INTEGER NOT NULL REFERENCES sample(id), quantity TEXT NOT NULL,
     value REAL NOT NULL, instrument TEXT, resolution REAL, repeat INTEGER, operator TEXT, core_index INTEGER,
@@ -60,8 +64,12 @@ def _now() -> str:
 class ProjectDB:
     def __init__(self, path: str | os.PathLike[str] = ":memory:") -> None:
         self.path = str(path)
+        self.migration = None
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+            from database.migrate import upgrade
+
+            self.migration = upgrade(self.path)      # hata MigrationError olarak yükselir (yedeğin yolu ile)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
@@ -185,17 +193,19 @@ class ProjectDB:
         objs = r.get("objects") or []
         best = (catalog_check or {}).get("candidates") or []
         best0 = best[0] if best else {}
+        qc = ((r.get("conformity") or {}).get("qc") or {}).get("overall") or (r.get("production") or {}).get(
+            "qc_status")
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO measurement (session_id, time, view, status, diameter_px, diameter_mm, u_mm, mm_status, "
                 "inner_px, inner_mm, scale_id, best_catalog_id, best_score, best_family, expected_id, expected_status, "
-                "ai_score, image_path, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "ai_score, image_path, data, qc_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (session_id, _now(), r.get("kind"), r.get("status"), px.get("value"), mm.get("value"),
                  mm.get("expanded_uncertainty"), mm.get("status"), inner_px, inner_mm, mm.get("calibration_id"),
                  best0.get("id"), best0.get("score"), best0.get("family"),
                  (catalog_check or {}).get("expected_id"), (catalog_check or {}).get("expected_status"),
                  objs[0].get("ai_score") if objs else None, image_path,
-                 json.dumps({"result": r, "catalog_check": catalog_check}, ensure_ascii=False, default=str)))
+                 json.dumps({"result": r, "catalog_check": catalog_check}, ensure_ascii=False, default=str), qc))
         self.log("OLCUM_KAYDEDILDI", f"#{cur.lastrowid} oturum #{session_id} Ø {mm.get('value')} mm / "
                                      f"{px.get('value')} px, en iyi katalog {best0.get('id') or '—'}")
         return cur.lastrowid
@@ -263,7 +273,7 @@ class ProjectDB:
         path = Path(path)
         cols = ("id", "sample_code", "session_name", "time", "view", "status", "diameter_px", "diameter_mm",
                 "u_mm", "mm_status", "inner_px", "inner_mm", "scale_id", "best_catalog_id", "best_score",
-                "expected_id", "expected_status", "ai_score", "image_path")
+                "expected_id", "expected_status", "ai_score", "qc_status", "image_path")
         with open(path, "w", encoding="utf-8-sig", newline="") as fh:
             w = csv.writer(fh, delimiter=";")
             w.writerow(cols)

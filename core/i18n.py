@@ -66,7 +66,8 @@ EN: dict[str, str] = {
     "Kablo Kataloğu": "Cable Catalog", "Kablo Kataloğu ile Doğrulama": "Catalog Check",
     "Kamera Özellikleri": "Camera Properties", "Kılıf Baskısı (OCR) ve Katalog Eşleşmesi":
         "Jacket Print (OCR) and Catalog Match",
-    "Olay Günlüğü": "Event Log", "Sargı Analizi (yan görünüş, ön ışık)": "Winding Analysis (side view, front light)",
+    "Olay Günlüğü": "Event Log", "Geçmiş Grafiği": "History Chart", "Excel raporu…": "Excel report…",
+    "Yenile": "Refresh", "Sargı Analizi (yan görünüş, ön ışık)": "Winding Analysis (side view, front light)",
     "Uç Kesit: Damar Sayısı ve Çapları": "Cross-section: Core Count and Diameters",
     "Düzelt ve Öğret (aktif öğrenme)": "Correct and Teach (active learning)", "Yakalama": "Capture settings",
     "Yakalanan Kare": "Captured Frame", "Ölçüm Geçmişi": "Measurement History", "Üretim": "Production",

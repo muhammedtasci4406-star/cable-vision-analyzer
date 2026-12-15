@@ -212,3 +212,18 @@
   farkı; u > max(10·medyan, 1 px) ışınlar atılır). `CrossSectionResult.sheath` (dict).
 - Üretim modu etiketi artık QcStatus; hızlı ölçekle "DOĞRULANMADI" (test_v17 buna göre güncellendi).
 - Testler: `tests/unit/test_v22_faz5.py`, `tests/integration/test_v22_faz5_ui.py`.
+
+## v0.23 (15.12.2026): CVA 1.0 Faz 6 (veri ve raporlar)
+- `database/`: `models.py` (SQLAlchemy 2 bildirimsel, mevcut tabloların aynası + measurement.qc_status),
+  `migrations/` (Alembic; 0001 = v0.17 şeması + denetim tetikleyicileri, 0002 = qc_status + JSON'dan doldurma +
+  indeksler; render_as_batch), `migrate.upgrade(path)`: güncel → işlem yok; alembic_version yok → sqlite .backup
+  yedeği, 0001 damgası, head; geride → yedek + head; hata → MigrationError (yedek yolu ile).
+  PyInstaller'da script_location sys._MEIPASS altındadır (cva.spec datas).
+- `ProjectDB` YAZMA yolu hâlâ ham sqlite3 (dosya DB'de __init__ upgrade çağırır; :memory: göç yapmaz).
+  Okuma/rapor: `database/repository.py` (HistoryFilter, HistoryRow, stats; qc_status None → "YOK").
+- `database/worker.py`: DatabaseWorker = tek iş parçacıklı QThreadPool + QRunnable (QThread değil: kapanışta
+  "running thread destroyed" çökmesi). Her iş kendi repository'sini açar. Kapanışta shutdown() (clear + waitForDone).
+- `interface/trend_panel.py` (pyqtgraph DateAxisItem, ErrorBarItem); sekme "Geçmiş Grafiği" alt sekmelerin
+  SONUNA eklenir (basit mod 3. indeksteki yakalama sekmesine güvenir). Yalnız dosya çalışma alanında oluşturulur.
+- `reports/excel_report.py` (openpyxl), `reports/pdf_report.py` `_thickness_chart` / `_thickness_table`.
+- Testler: `tests/unit/test_v23_faz6.py`, `tests/integration/test_v23_faz6_ui.py`.

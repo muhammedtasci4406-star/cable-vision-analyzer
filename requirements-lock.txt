@@ -11,6 +11,14 @@ PyQt5-sip==12.17.0
 openpyxl==3.1.5
 reportlab==4.4.4
 onnxruntime==1.22.1
+# v0.23 (Faz 6): veritabanı ve grafik. Sürümler 15.12.2026'da PyPI'de denetlendi (saf Python / py3 tekerlekleri).
+SQLAlchemy==2.1.10
+alembic==1.20.1
+Mako==1.4.3
+MarkupSafe==3.0.4
+typing_extensions==4.16.0
+pyqtgraph==0.14.0
+colorama==0.4.6
 # v0.17: kılıf baskısı okuma (OCR) varsayılan olarak kurulur (BASLAT.bat). rapidocr kendisi --no-deps kurulur.
 # DİKKAT: Bu dosya bir "constraints" (-c) dosyasıdır; "pip install -r requirements-lock.txt" ile KURMAYIN.
 # Öyle kurulursa rapidocr-onnxruntime bağımlılık olarak GUI'li opencv-python çeker ve PyQt5 ile çakışır

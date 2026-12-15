@@ -56,8 +56,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("catalog", "Kablo Kataloğu", "Cable Catalog", STATUS_VAR, "bottom:0"),
     PageSpec("quality", "Kalite Kontrol", "Quality Control", STATUS_VAR, "tab:4"),
     PageSpec("history", "Ölçüm Geçmişi", "Measurement History", STATUS_VAR, "bottom:2"),
-    PageSpec("reports", "Raporlar", "Reports", STATUS_PARTIAL, "bottom:2", "Faz 6",
-             "PDF rapor ve toplu analiz Excel'i var (Ölçüm Geçmişi ve Dosya menüsü). Ayrı Excel ölçüm raporu yok."),
+    PageSpec("reports", "Raporlar", "Reports", STATUS_VAR, "bottom:2"),
     PageSpec("settings", "Ayarlar", "Settings", STATUS_PARTIAL, "call:show_settings_help", "Faz 6",
              "Tema, dil, basit/gelişmiş mod Görünüm menüsünde; kamera ayarları Canlı Kamera sayfasında. "
              "Tek bir ayarlar sayfası yok."),

@@ -31,7 +31,9 @@ for opt in ("rapidocr_onnxruntime",):              # OCR modelleri (kuruluysa)
         pass
 
 hiddenimports = (collect_submodules("interface") + collect_submodules("measurement") + collect_submodules("reports")
-                 + ["openpyxl", "onnxruntime", "PyQt5.sip"])
+                 + collect_submodules("database") + collect_submodules("sqlalchemy.dialects.sqlite")
+                 + collect_submodules("alembic") + collect_submodules("pyqtgraph")
+                 + ["openpyxl", "onnxruntime", "PyQt5.sip", "mako", "mako.template"])
 
 # Eğitim yığını pakete girmez (boyut ve lisans): torch/ultralytics yalnızca geliştirici kurulumunda.
 excludes = ["torch", "torchvision", "ultralytics", "matplotlib", "tkinter", "IPython", "pytest"]

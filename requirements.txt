@@ -1,6 +1,5 @@
 # Çekirdek bağımlılıklar — yalnızca şu an kullanılan paketler (şartname kural 9).
 # CVA 1.0 planı: paket, onu kullanan kod eklendiği fazda eklenir (kullanılmayan paket yok):
-#   SQLAlchemy 2.1.x + Alembic 1.20.x (veritabanı geçişi), pyqtgraph 0.14.0 (grafikler, PyQt5 destekli).
 #   SciPy 1.18 Python >=3.12 ister; Python 3.11'de kalınırsa daha eski SciPy gerekir.
 #   GPU: PyTorch 2.15 yalnız CUDA 13 tekerleği yayımlar (Turing/GTX 16xx ve üstü). Çalışma zamanı CPU'dadır.
 # Test edilen sürümler README.md'de yazılıdır.
@@ -9,3 +8,6 @@ numpy>=1.26,<3
 PyQt5>=5.15.10,<5.16
 openpyxl>=3.1        # katalog Excel içe/dışa aktarma
 reportlab>=4.0       # PDF rapor (DejaVu Sans yazı tipi reports/fonts içinde gömülü)
+SQLAlchemy>=2.1,<2.2  # v0.23 (Faz 6): ölçüm geçmişi sorguları; Python >=3.11 ister
+alembic>=1.20,<1.21   # v0.23: şema sürümleri, eski veritabanı yedeklenip yükseltilir
+pyqtgraph>=0.14,<0.15 # v0.23: geçmiş grafiği (PyQt5 destekli)

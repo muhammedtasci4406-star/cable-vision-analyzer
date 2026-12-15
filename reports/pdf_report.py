@@ -188,6 +188,75 @@ def _quality_text(res: dict) -> str:
     return s
 
 
+THICK_COLORS = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f")
+
+
+def _thickness_chart(sec: dict, st: dict):
+    """Faz 6: uç kesit kalınlık profilleri (damar yalıtımları + dış kılıf), açıya göre. Veri yoksa None."""
+    from reportlab.graphics.charts.legends import Legend
+    from reportlab.graphics.charts.lineplots import LinePlot
+    from reportlab.graphics.shapes import Drawing, String
+
+    series, names = [], []
+    unit = "mm"
+    parts = [(f"Damar {c.get('index')}", c.get("insulation")) for c in sec.get("cores") or []]
+    parts.append(("Dış kılıf", sec.get("sheath")))
+    any_px = False
+    for name, t in parts:
+        if not t or not t.get("angles_deg"):
+            continue
+        prof = (t.get("mm") or {}).get("profile_mm")
+        if prof is None:
+            prof, any_px = t.get("thickness_px"), True
+        pts = [(a, v) for a, v in zip(t["angles_deg"], prof or []) if v is not None]
+        if len(pts) >= 10:
+            series.append(pts)
+            names.append(name)
+    if not series:
+        return None
+    if any_px:
+        unit = "px (ölçek yok)"
+    d = Drawing(17 * cm, 6.2 * cm)
+    lp = LinePlot()
+    lp.x, lp.y, lp.width, lp.height = 1.3 * cm, 0.9 * cm, 11.5 * cm, 4.8 * cm
+    lp.data = series
+    lp.xValueAxis.valueMin, lp.xValueAxis.valueMax = 0, 360
+    lp.xValueAxis.valueSteps = [0, 60, 120, 180, 240, 300, 360]
+    lp.xValueAxis.labels.fontName = lp.yValueAxis.labels.fontName = st["small"].fontName
+    lp.xValueAxis.labels.fontSize = lp.yValueAxis.labels.fontSize = 7
+    for i in range(len(series)):
+        lp.lines[i].strokeColor = colors.HexColor(THICK_COLORS[i % len(THICK_COLORS)])
+        lp.lines[i].strokeWidth = 0.8
+    d.add(lp)
+    d.add(String(1.3 * cm, 5.85 * cm, f"Kalınlık profili ({unit}) — açı (°)", fontName=st["small"].fontName,
+                 fontSize=8))
+    lg = Legend()
+    lg.x, lg.y = 13.3 * cm, 5.2 * cm
+    lg.fontName, lg.fontSize = st["small"].fontName, 7
+    lg.colorNamePairs = [(colors.HexColor(THICK_COLORS[i % len(THICK_COLORS)]), n) for i, n in enumerate(names)]
+    d.add(lg)
+    return d
+
+
+def _thickness_table(sec: dict, st: dict):
+    rows = [["Katman", "En ince", "U en ince (k=2)", "Ortalama", "En kalın", "Eş merkezlilik"]]
+    parts = [(f"Damar {c.get('index')} yalıtımı", c.get("insulation")) for c in sec.get("cores") or []]
+    parts.append(("Dış kılıf", sec.get("sheath")))
+    for name, t in parts:
+        if not t:
+            continue
+        mm = t.get("mm") or {}
+        if mm.get("t_min_mm") is not None:
+            rows.append([name, f"{_num(mm['t_min_mm'])} mm", _num(mm.get("t_min_U_mm")), _num(mm.get("t_mean_mm")),
+                         _num(mm.get("t_max_mm")), _num(t.get("concentricity"), 3)])
+        else:
+            rows.append([name, f"{_num(t.get('t_min_px'), 2)} px", "—", _num(t.get("t_mean_px"), 2),
+                         _num(t.get("t_max_px"), 2), _num(t.get("concentricity"), 3)])
+    if len(rows) == 1:
+        return None
+    return _table(rows, st, [4 * cm, 2.6 * cm, 2.8 * cm, 2.4 * cm, 2.4 * cm, 2.6 * cm])
+
+
 def _qc_story(qc: dict, st: dict) -> list:
     """Faz 5: kalite kararı (GEÇ / UYARI / KAL / DOĞRULANMADI) ve büyüklük tablosu."""
     out = [Paragraph(f"Kalite kararı: {_esc(qc.get('overall_tr') or qc.get('overall'))}", st["h2"])]
@@ -316,6 +385,13 @@ def _measurement_story(db, m: dict, st: dict) -> list:
             block.append(Paragraph(_esc(line), st["base"]))
         for w in a.get("warnings") or []:
             block.append(Paragraph("Uyarı: " + _esc(w), st["warn"]))
+        if kind == "section":
+            tt = _thickness_table(a, st)
+            if tt is not None:
+                block += [Spacer(1, 3), tt]
+            ch = _thickness_chart(a, st)
+            if ch is not None:
+                block += [Spacer(1, 3), ch]
         ov = _image(a.get("overlay_path"), 12 * cm, 6.5 * cm)
         if ov is not None:
             block += [Spacer(1, 3), ov]

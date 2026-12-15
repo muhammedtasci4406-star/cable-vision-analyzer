@@ -92,6 +92,17 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.23 (CVA 1.0 Faz 6 — veri ve raporlar)
+
+Çalışma alanı veritabanı artık **sürümlüdür** (Alembic). Eski bir veritabanı ilk açılışta önce yanına
+`<ad>.yedek-eski-<tarih>.sqlite` olarak **yedeklenir**, sonra yükseltilir; veri silinmez, denetim izi korunur.
+Alt sekmelerde **Geçmiş Grafiği**: seçili numunenin dış çap ölçümleri zamana göre, U (k=2) çubukları ve kalite
+rengiyle (GEÇ/UYARI/KAL/DOĞRULANMADI) çizilir; katalogda sınır varsa alt/üst çizgileri gösterilir. Sorgular arka
+planda çalışır, arayüz donmaz. **Dosya → Excel raporu…**: Özet, Ölçümler, Kalite, Kalınlık, Referanslar
+sayfaları (boş hücre = ölçülmedi; 0 yazılmaz). PDF raporuna uç kesit kalınlık profili grafiği ve tablosu eklendi.
+Yeni paketler: SQLAlchemy 2.1, Alembic 1.20, pyqtgraph 0.14 (BASLAT.bat kilit dosyası değiştiği için kendisi kurar).
+Ayrıntı: `rapor/FAZ6_RAPORU_v023.md`.
+
 ### v0.22 (CVA 1.0 Faz 5 — kalite kararı)
 
 Uygunluk panelinde ve üretim modunda karar artık dört durumludur: **GEÇ / UYARI / KAL / DOĞRULANMADI**.

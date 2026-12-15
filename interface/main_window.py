@@ -314,8 +314,21 @@ class MainWindow(QMainWindow):
         self.bottom_tabs.addTab(self.catalog_panel, "Kablo Kataloğu")
         self.bottom_tabs.addTab(self.notification_panel, "Bildirimler")
         self.bottom_tabs.addTab(self.history_panel, "Ölçüm Geçmişi")
+        # v0.23 (Faz 6): geçmiş grafiği + Excel (yalnız dosya veritabanında; sorgular arka planda)
+        self.trend_panel = None
+        if self.workspace.path != ":memory:":
+            from interface.trend_panel import TrendPanel
+
+            self.trend_panel = TrendPanel(self.workspace.path)
+            self.trend_panel.spec_provider = self._spec_for_sample
+            self.trend_panel.operator_provider = self.current_operator
+            self.trend_panel.version = SOFTWARE_VERSION
+            self.trend_panel.excel_written.connect(lambda p: self.log_event(f"Excel raporu yazıldı: {p}"))
+            self.trend_panel.excel_written.connect(lambda p: self.workspace.log("EXCEL_RAPORU", Path(p).name))
         self.bottom_tabs.addTab(cap_page, "Yakalanan Kare")
         self.bottom_tabs.addTab(self.log_view, "Olay Günlüğü")
+        if self.trend_panel is not None:
+            self.bottom_tabs.addTab(self.trend_panel, "Geçmiş Grafiği")
         self.bottom_tabs.currentChanged.connect(self._on_bottom_tab)
 
         # --- sol: çalışma alanı
@@ -323,6 +336,8 @@ class MainWindow(QMainWindow):
         self.project_panel.active_changed.connect(self.on_active_changed)
         self.project_panel.expected_catalog.connect(self.select_expected)
         self.project_panel.data_changed.connect(self.history_panel.reload)
+        if self.trend_panel is not None:
+            self.project_panel.data_changed.connect(self.trend_panel.reload_samples)
 
         self.left_dock = self._dock("Çalışma Alanı", "dock_workspace", self.project_panel)
         self.right_dock = self._dock("Kontrol", "dock_control", self.tabs)
@@ -466,6 +481,8 @@ class MainWindow(QMainWindow):
         m_file.addAction(self.act_save)
         m_file.addAction(self.act_batch)
         m_file.addAction("PDF rapor…", self.history_panel.on_export_pdf)
+        if self.trend_panel is not None:
+            m_file.addAction("Excel raporu…", self.trend_panel.on_excel)
         m_file.addAction("Rapor şablonu (firma, logo, imza)…", self.open_branding)
         m_file.addAction("Ölçümleri CSV dışa aktar…", self.history_panel.on_export_csv)
         m_file.addAction("Doğrulama klasörüne aktar…", self.history_panel.on_export_validation)
@@ -859,6 +876,8 @@ class MainWindow(QMainWindow):
 
     def on_active_changed(self, sample_id, session_id) -> None:
         self.history_panel.set_sample(sample_id)
+        if self.trend_panel is not None:
+            self.trend_panel.set_sample(sample_id)
         self._update_sample_status()
         self._update_record_enabled()
 
@@ -1235,6 +1254,17 @@ class MainWindow(QMainWindow):
             self.controller.reload_detector()     # analiz iş parçacığı varsayılan atamayla başlamış olabilir
 
     # ------------------------------------------------------------ Faz 5: kalite kararı
+    def _spec_for_sample(self, sample_id):
+        """Geçmiş grafiği: numunenin katalog kaydında KAYNAKLI min/maks dış çap varsa sınır çizgisi."""
+        from measurement.production import Spec
+
+        smp = self.workspace.sample(sample_id) if sample_id is not None else None
+        cid = (smp or {}).get("catalog_id")
+        p = self.catalog_db.get(cid) if (cid and self.catalog_db is not None) else None
+        if p is None or p["outer_diameter_min_mm"] is None or p["outer_diameter_max_mm"] is None:
+            return None
+        return Spec(p["outer_diameter_min_mm"], p["outer_diameter_max_mm"], p["cable_name"] or cid)
+
     def calibration_gate(self):
         """Kalite kararının dayandığı kalibrasyon durumu (GEÇ yalnız doğrulanmış, geçerli kalibrasyonla)."""
         from quality_control.qc import CalibrationGate
@@ -2276,6 +2306,8 @@ class MainWindow(QMainWindow):
             self.calibration_dialog.shutdown()   # mercek hesabı bitmeden pencere yok edilmesin
         if getattr(self, "workshop", None) is not None:
             self.workshop.shutdown()             # eğitim durdurulur (kayda eklenmez), iş bitince kapanır
+        if getattr(self, "trend_panel", None) is not None:
+            self.trend_panel.shutdown()          # bekleyen veritabanı işi bitsin
         self.workspace.close()
         super().closeEvent(event)
 
