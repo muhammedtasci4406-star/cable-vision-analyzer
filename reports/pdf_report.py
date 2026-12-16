@@ -359,6 +359,18 @@ def _measurement_story(db, m: dict, st: dict) -> list:
                              f"{_enum_tr(ExpectedCheckStatus, cc.get('expected_status'))}"),
             ("Ölçüm aralığı (mm)", " – ".join(_num(v) for v in cc["interval_mm"]) if cc.get("interval_mm") else "—"),
         ], st))
+        est = cc.get("cable_estimate") or {}
+        if est:                                     # v0.28: tahmini kablo
+            rows_e = est.get("rows") or []
+            best = rows_e[0] if rows_e else {}
+            from measurement.cable_estimate import EstimateStatus
+            story.append(_kv([
+                ("Tahmini kablo", (best.get("title") or "—") + (f"  (+{est.get('n_types', 1) - 1} olası tip)"
+                                                                 if (est.get("n_types") or 0) > 1 else "")),
+                ("Tahmin durumu", _enum_tr(EstimateStatus, est.get("status"))),
+                ("Üretici / kaynak", (", ".join(best.get("manufacturers") or []) or "—") + " · "
+                 + (best.get("source") or "—")[:120]),
+            ], st))
         cands = cc.get("candidates") or []
         if cands:
             rows = [["Kayıt", "Aile", "Katalog aralığı (mm)", "Nominalden sapma (mm)", "Tutarlılık skoru*"]]

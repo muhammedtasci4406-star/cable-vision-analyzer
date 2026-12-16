@@ -34,8 +34,8 @@ def test_all_records_shown_search_and_filters(panel):
     assert p.visible_ids() == []          # henüz kaynaklı OG kaydı yok
     p.category.setCurrentIndex(0)
     p.manufacturer.setCurrentIndex(p.manufacturer.findData("HES Kablo"))
-    assert len(p.visible_ids()) == p.db.count()
-    assert "Henüz kaynaklı verisi olmayan aileler" in p.coverage_label.text() and "NYM" in p.coverage_label.text()
+    assert len(p.visible_ids()) == len(p.db.products(manufacturer="HES Kablo")) > 1800
+    assert "Henüz kaynaklı verisi olmayan aileler" in p.coverage_label.text() and "H07RN-F" in p.coverage_label.text()
 
 
 def test_details_show_veri_yok_and_source(panel):

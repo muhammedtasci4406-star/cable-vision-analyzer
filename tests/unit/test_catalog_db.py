@@ -82,7 +82,7 @@ def test_seed_is_from_manufacturer_documents(seeded):
     assert p["core_outer_diameter_mm"] is None and p["conductor_diameter_mm"] is None
     assert seeded.get("HES_KABLO_N2XY_3X16+10_0-6_1_KV")["core_count"] == 4
     cov = {c["code"]: c["n"] for c in seeded.coverage()}
-    assert cov["N2XY"] > 0 and cov["NYM"] == 0
+    assert cov["N2XY"] > 0 and cov["NYM"] > 0 and cov["H07RN-F"] == 0      # v0.28: NYM HES kataloğundan
 
 
 def test_csv_and_xlsx_roundtrip(seeded, tmp_path):

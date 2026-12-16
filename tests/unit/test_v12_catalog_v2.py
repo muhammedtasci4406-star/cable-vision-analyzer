@@ -69,7 +69,7 @@ def test_migration_from_v1_keeps_data_and_backs_up(tmp_path):
 def test_seed_still_loads_under_v2():
     db = CatalogDB()
     n, errors = db.load_seed()
-    assert n == 174 and not errors                         # mevcut HES kayıtları aynen yükleniyor
+    assert n == 1895 and not errors                        # v0.28: 174 HES föyü + 1693 HES kataloğu + 28 ICEM
 
 
 @pytest.mark.parametrize("kw, msg", [

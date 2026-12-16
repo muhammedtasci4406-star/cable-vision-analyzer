@@ -273,3 +273,17 @@
   resolve_input tipi uygular. SizingResult: cable, suitability, confidence, assumptions, sensitivity, marginal,
   robust_section. Reaktans önceliği kullanıcı > üretici > CT158 dizilim (F → TREFOIL).
 - Testler: tests/unit/test_v27_cable_types.py, tests/integration/test_v27_line_sizing_types_ui.py.
+
+## v0.28 (16.12.2026): Tahmini kablo + genişletilmiş katalog
+- `measurement/cable_estimate.py` (Qt'siz): estimate_cable(check, ranked, family_filter) → CableEstimate
+  (AYIRT_EDICI / BELIRSIZ / KATALOGDA_YOK / OLCEK_YOK / OLCUM_YOK); aynı aile+yapı (3G1,5 = 3x1,5) üreticiler
+  arası tek satır; DISTINCT_MARGIN 0,25 varsayım. EstimateTracker: 3 ardışık aynı tahmin = kararlı.
+- Arayüz: est_box (basit modda görünür), family_filter_combo, ImageView.estimate_text → draw_overlay çerçeve
+  altına yazar; yakalamada catalog_check["cable_estimate"]; PDF "Tahmini kablo" satırları.
+- Katalog: tohum CSV'leri hes_katalog_ag_2026.csv (HES Katalog.pdf PDF s.7–154, 1693 kayıt) ve
+  icem_harmonize_2026.csv (28, H05VV-F min/maks). open_default_db dolu veritabanına load_new_seeds ile yalnızca
+  işlenmemiş dosyaları ekler (meta "seed:<ad>"; var olan kimliğe dokunmaz, silinen geri gelmez). CatalogEntry.source
+  = "belge (PDF s.N); veri kaynağı". Yeni aileler schema.FAMILIES'te ("HES kataloğundan eklendi").
+- Düzeltmeler: _show_matches'te getattr(c,"combined",c.score) RankedCandidate'te AttributeError veriyordu
+  (uç kesit analizinden sonra); "± 0,00" yerine "± <0,01".
+- Testler: tests/unit/test_v28_cable_estimate.py, tests/integration/test_v28_estimate_ui.py.

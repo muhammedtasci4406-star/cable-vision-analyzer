@@ -105,7 +105,7 @@ def test_rules_high_match_message_and_ambiguity():
 def test_rules_no_match_and_estimated():
     db = CatalogDB()
     db.load_seed()
-    live = _live(mm=2.0, status=MeasurementStatus.LOW_CONFIDENCE)
+    live = _live(mm=0.6, status=MeasurementStatus.LOW_CONFIDENCE)   # v0.28: katalogdaki en küçük aralık ~1,1 mm
     chk = check_against_catalog(live.diameter_mm, db.match_catalog())
     codes = {n.code for n in notifications_for(live, chk)}
     assert {"ESTIMATED_SCALE", "NO_MATCH"} <= codes and "HIGH_MATCH" not in codes

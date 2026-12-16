@@ -92,6 +92,16 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.28 (Tahmini kablo ve genişletilmiş katalog)
+
+Canlı çap ölçümünde ölçülen dış çapa uyan kablo artık ekranda yazılır: görüntüde sarı çerçevenin altında
+**"Tahmini kablo: …"** satırı ve Ölçüm sekmesinde **Tahmini Kablo** kutusu (basit modda da görünür). Aynı çapa
+uyan başka kablo tipleri sayısıyla birlikte gösterilir; **Aile süzgeci** ile yalnızca bir aile (ör. NYM)
+seçilebilir. Uç kesit analizinden sonra damar sayısı tahmini daraltır. Tahmin kaydedilen ölçüme ve PDF raporuna
+yazılır. Katalog HES Enerji Kabloları Ürün Kataloğu ve ICEM ürün sayfalarından aktarılan verilerle
+**1.895 kaynaklı kayda (41 aile)** çıkarıldı; yeni veriler mevcut kurulumun kataloğuna kendiliğinden eklenir.
+Ayrıntı: `docs/V028_TAHMINI_KABLO.md`.
+
 ### v0.27 (Hat hesabında kablo tipleri)
 
 Hat hesabında kablo tipi seçilebilir (NYY/YVV, N2XY, N2XH, NYM, NYA/NYAF, H07RN-F, H1Z2Z2-K solar DC ve

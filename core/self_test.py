@@ -105,7 +105,29 @@ def _lib_checks() -> list[tuple[str, Callable[[], str]]]:
         return f"{len(tables.all_meta())} kaynaklı tablo, {len(cable_types(tables))} kablo tipi, örnek NYY öneri " + (
             f"{res.recommended.section_mm2:g} mm²" if res.recommended else "yok")
 
+    def cable_catalog() -> str:                       # v0.28: kaynaklı katalog + tahmini kablo
+        from catalog.catalog_db import CatalogDB
+        from core.status import MeasurementStatus
+        from core.types import UNIT_MM, MeasuredValue
+        from measurement.cable_estimate import estimate_cable
+        from measurement.catalog_check import check_against_catalog
+
+        db = CatalogDB()
+        n, errors = db.load_seed()
+        if errors:
+            raise RuntimeError(f"Tohum katalog hatası: {errors[0]}")
+        cat = db.match_catalog()
+        db.close()
+        mv = MeasuredValue(10.5, UNIT_MM, MeasurementStatus.OK, "öz-denetim", expanded_uncertainty=0.1,
+                           coverage_factor=2.0, calibration_id="OZ")
+        est = estimate_cable(check_against_catalog(mv, cat, max_candidates=10_000))
+        if est.best is None:
+            raise RuntimeError("10,5 mm için tahmini kablo bulunamadı")
+        return (f"{n} kaynaklı kayıt, {len({e.family for e in cat.entries})} aile; "
+                f"10,5 mm → {est.best.title} (+{est.n_types - 1} olası tip)")
+
     return [("Grafik (pyqtgraph)", pyqtgraph), ("Görüntü işleme", opencv), ("Hat hesabı tabloları", line_sizing),
+            ("Kablo kataloğu ve tahmin", cable_catalog),
             ("ONNX çalışma zamanı", onnx)]
 
 

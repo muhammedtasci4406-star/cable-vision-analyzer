@@ -159,7 +159,7 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     # v0.16.1: uygun kablolar ölçüm sekmesinde ve canlı görüntü altındaki satırda da görünür
     qtbot.waitUntil(lambda: win.match_list.count() > 0 and bool(win.match_list.item(0).data(Qt.UserRole)), timeout=3000)
     assert "mm –" not in win.match_list.item(0).text() and " mm · skor " in win.match_list.item(0).text() and " · " in win.match_list.item(0).text()
-    assert "Katalog: " in win.readout_label.text() and "TAHMİNİ" in win.readout_label.text()
+    assert "Tahmini kablo: " in win.readout_label.text() and "TAHMİNİ" in win.readout_label.text()   # v0.28
     best_id = win.match_list.item(0).data(Qt.UserRole)
     assert best_id == win.last_catalog_check.candidates[0].entry.id
     win.catalog_panel.only_matches.setChecked(True)

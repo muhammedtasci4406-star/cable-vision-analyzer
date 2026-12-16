@@ -60,6 +60,7 @@ class ImageView(QLabel):
         # Canlı analiz katmanı
         self.roi_fraction: float | None = None   # None → çerçeve çizilmez
         self.overlay = None                      # LiveDiameterResult | None
+        self.estimate_text: str | None = None    # v0.28: tahmini kablo satırı (görüntünün altına)
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -73,7 +74,7 @@ class ImageView(QLabel):
         image = bgr_to_qimage(frame)
         if self.roi_fraction is not None:
             image = image.convertToFormat(QImage.Format_RGB32)
-            draw_overlay(image, self.roi_fraction, self.overlay)
+            draw_overlay(image, self.roi_fraction, self.overlay, self.estimate_text)
         self._pixmap = QPixmap.fromImage(image)
         self.image_size = (image.width(), image.height())
         self.frames_shown += 1
@@ -128,7 +129,8 @@ def _mv_text(px, mm, label: str) -> str:
         # Tek noktalı (TAHMİNİ) ölçekte ± yalnızca kenar saçılımıdır, ölçek hatasını
         # içermez; ekranda göstermek yanıltıcı olur. Doğrulanmış kalibrasyonda gösterilir.
         if mm.expanded_uncertainty is not None and mm.status.value == "OK":
-            text += f" ± {format_number(mm.expanded_uncertainty, 2)}"
+            u = mm.expanded_uncertainty
+            text += " ± <0,01" if u < 0.005 else f" ± {format_number(u, 2)}"   # v0.28: "± 0,00" yazılmaz
     return text
 
 
@@ -155,7 +157,7 @@ def diameter_text(result) -> str:
     return text
 
 
-def draw_overlay(image: QImage, roi_fraction: float, result) -> None:
+def draw_overlay(image: QImage, roi_fraction: float, result, estimate_text: str | None = None) -> None:
     """Çerçeve, bulunan kenarlar/daire ve çap metnini görüntünün üzerine çizer."""
     from image_processing.live_diameter import Roi, ShapeKind  # Qt'siz modül
 
@@ -230,4 +232,11 @@ def draw_overlay(image: QImage, roi_fraction: float, result) -> None:
     p.fillRect(QRectF(roi.x, ty, tw, th), QColor(0, 0, 0, 170))
     p.setPen(color if result is not None else QColor(255, 220, 0))
     p.drawText(QRectF(roi.x + 6, ty, tw, th), Qt.AlignVCenter | Qt.AlignLeft, text)
+    if estimate_text and result is not None:     # v0.28: tahmini kablo, çerçevenin hemen altında
+        tw2 = min(metrics.horizontalAdvance(estimate_text) + 12, w)
+        ey = roi.y + roi.h + 4 if roi.y + roi.h + th + 4 <= h else h - th
+        ex = max(0.0, min(float(roi.x), w - tw2))
+        p.fillRect(QRectF(ex, ey, tw2, th), QColor(0, 0, 0, 190))
+        p.setPen(QColor(120, 220, 255))
+        p.drawText(QRectF(ex + 6, ey, tw2 - 6, th), Qt.AlignVCenter | Qt.AlignLeft, estimate_text)
     p.end()

@@ -339,7 +339,8 @@ class CatalogDB:
                 category=p["main_category"], outer_diameter_nominal_mm=nominal,
                 outer_diameter_min_mm=lo, outer_diameter_max_mm=hi, range_source=src,
                 verified=p["verification"] != Verification.KAYNAKTAN_AKTARILDI.value,
-                manufacturer=p["manufacturer"] or "", source=p["data_source"] or "",
+                manufacturer=p["manufacturer"] or "",
+                source="; ".join(x for x in (p["manufacturer_doc"], p["data_source"]) if x),   # v0.28: belge + sayfa önce
                 core_count=p["core_count"], cross_section_mm2=p["cross_section_mm2"]))
         return Catalog(
             name="Kaynaklı kablo kataloğu (SQLite)", version=f"şema {SCHEMA_VERSION}",
@@ -449,12 +450,63 @@ class CatalogDB:
             n, e = self.import_csv(p)
             total += n
             errors += [f"{p.name}: {x}" for x in e]
+            self._mark_seed(p)
+        return total, errors
+
+    # ---- v0.28: yeni tohum dosyalarını mevcut veritabanına ekleme --------
+    def _mark_seed(self, p: Path) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"seed:{p.name}", _file_sha(p)))
+
+    def seed_status(self, seed_dir: str | os.PathLike[str] = SEED_DIR) -> dict[str, bool]:
+        """Her tohum dosyası için bu veritabanına işlenip işlenmediği."""
+        done = {r["key"][5:] for r in self.conn.execute("SELECT key FROM meta WHERE key LIKE 'seed:%'")}
+        return {p.name: p.name in done for p in sorted(Path(seed_dir).glob("*.csv"))}
+
+    def load_new_seeds(self, seed_dir: str | os.PathLike[str] = SEED_DIR) -> tuple[int, list[str]]:
+        """Bu veritabanına henüz işlenmemiş tohum dosyalarındaki kayıtları ekler.
+
+        Kullanıcının düzenlediği ya da sildiği kayıtlar korunur: aynı kimlikli kayıt varsa
+        dokunulmaz; dosya bir kez işlendikten sonra (``meta`` tablosunda ``seed:<ad>``) bir daha
+        okunmaz. Böylece program güncellemesiyle gelen yeni kaynaklı veriler eski kurulumlara da ulaşır.
+        """
+        total, errors = 0, []
+        status = self.seed_status(seed_dir)
+        for p in sorted(Path(seed_dir).glob("*.csv")):
+            if status.get(p.name):
+                continue
+            with open(p, encoding="utf-8-sig", newline="") as fh:
+                rows = list(csv.DictReader(fh, delimiter=";"))
+            fresh = []
+            for i, row in enumerate(rows, start=2):
+                try:
+                    rec = normalize_record(row)
+                except CatalogDataError as exc:
+                    errors.append(f"{p.name}: Satır {i}: {exc}")
+                    continue
+                if self.get(rec["id"]) is None:
+                    fresh.append(row)
+            n, e = self.upsert_many(fresh)
+            total += n
+            errors += [f"{p.name}: {x}" for x in e]
+            self._mark_seed(p)
         return total, errors
 
 
+def _file_sha(p: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
+
+
 def open_default_db(path: str | os.PathLike[str]) -> CatalogDB:
-    """Kullanıcı veritabanını açar; boşsa kaynaklı tohum verisini yükler."""
+    """Kullanıcı veritabanını açar; boşsa kaynaklı tohum verisini yükler, doluysa yalnızca
+    daha önce işlenmemiş yeni tohum dosyalarını ekler (v0.28)."""
     db = CatalogDB(path)
     if db.count() == 0:
         db.load_seed()
+    else:
+        n, errs = db.load_new_seeds()
+        if n or errs:
+            log.info("Katalog: yeni tohum dosyalarından %d kayıt eklendi (%d hata)", n, len(errs))
     return db

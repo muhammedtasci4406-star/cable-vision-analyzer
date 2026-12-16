@@ -842,10 +842,32 @@ class MainWindow(QMainWindow):
             if self.catalog is not None else "Katalog yüklenemedi.")
         cg.addWidget(self._cat_note, 4, 0, 1, 2)
 
+        # v0.28: ölçülen çapa göre tahmini kablo (basit modda da görünür)
+        from measurement.cable_estimate import EstimateTracker
+        self.estimate_tracker = EstimateTracker(stable_after=3)
+        self.last_estimate = None
+        self.est_title = QLabel("Tahmini kablo: —")
+        self.est_title.setWordWrap(True)
+        self.est_title.setStyleSheet("font-size: 15pt; font-weight: bold;")
+        self.est_detail = QLabel("Canlı çap ölçümünü açın; mm ölçek varsa ölçülen dış çapa uyan kablo burada "
+                                 "gösterilir.")
+        self.est_detail.setWordWrap(True)
+        self.family_filter_combo = QComboBox()
+        self.family_filter_combo.setToolTip("Tahmini yalnızca seçilen kablo ailesinde ara (ör. yalnızca NYM).")
+        self._fill_family_filter()
+        self.family_filter_combo.currentIndexChanged.connect(lambda _: self._update_catalog_check())
+        est_box = QGroupBox("Tahmini Kablo (ölçülen dış çapa göre)")
+        eg = QGridLayout(est_box)
+        eg.addWidget(self.est_title, 0, 0, 1, 2)
+        eg.addWidget(self.est_detail, 1, 0, 1, 2)
+        eg.addWidget(QLabel("Aile süzgeci:"), 2, 0)
+        eg.addWidget(self.family_filter_combo, 2, 1)
+        self.est_box = est_box
         self.live_box, self.quality_box, self.scale_box, self.cat_box = live_box, quality_box, scale_box, cat_box
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
+        v.addWidget(est_box)          # v0.28: tahmini kablo ölçümün hemen altında
         v.addWidget(cat_box)          # v0.16.1: uygun kablolar ölçümün hemen altında
         v.addWidget(scale_box)
         v.addWidget(quality_box)
@@ -1772,6 +1794,10 @@ class MainWindow(QMainWindow):
             self.diameter_label.setText("—")
             self.readout_label.setText("—")
             self.detail_label.setText("")
+            self.live_view.estimate_text = None
+            self.estimate_tracker.reset()
+            self.last_estimate = None
+            self.est_title.setText("Tahmini kablo: —")
         self._update_record_enabled()
         self.log_event("Canlı çap analizi " + ("açıldı." if enabled else "kapatıldı."))
 
@@ -1907,6 +1933,7 @@ class MainWindow(QMainWindow):
         self.catalog = self.catalog_db.match_catalog()
         self._fill_expected_combo()
         self.catalog_panel.reload(self.catalog)
+        self._fill_family_filter()
         self.project_panel.set_catalog_items(self._catalog_items())
         self.log_event(f"Katalog güncellendi: {len(self.catalog.entries)} kaynaklı kayıt")
         self._update_catalog_check()
@@ -2012,6 +2039,41 @@ class MainWindow(QMainWindow):
         for n in notifications_for(self.last_result, res):
             self.notifications.publish(n)
 
+    def _fill_family_filter(self) -> None:
+        """Aile süzgeci: Tümü + katalogda kaydı olan aileler (kayıt sayısıyla)."""
+        combo = self.family_filter_combo
+        cur = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("Tümü (bütün katalog)", "")
+        if self.catalog is not None:
+            from collections import Counter
+            cnt = Counter(e.family for e in self.catalog.entries)
+            for fam in sorted(cnt):
+                combo.addItem(f"{fam} ({cnt[fam]} kayıt)", fam)
+        i = combo.findData(cur) if cur else 0
+        combo.setCurrentIndex(max(i, 0))
+        combo.blockSignals(False)
+
+    def _show_estimate(self, res: CatalogCheckResult, ranked) -> None:
+        """v0.28: tahmini kablo kutusu ve canlı görüntü üstündeki satır."""
+        from measurement.cable_estimate import EstimateStatus, estimate_cable
+        fam = self.family_filter_combo.currentData() if hasattr(self, "family_filter_combo") else ""
+        est = estimate_cable(res, ranked, family_filter=(fam,) if fam else ())
+        self.last_estimate = est
+        stable = self.estimate_tracker.update(est)
+        title = est.short_text()
+        if est.best is not None and not stable:
+            title += "  (değişiyor…)"
+        self.est_title.setText(title)
+        self.est_detail.setText("\n".join(est.detail_lines()))
+        color = {EstimateStatus.AYIRT_EDICI: "#2e9e2e", EstimateStatus.BELIRSIZ: "#c07a00",
+                 EstimateStatus.KATALOGDA_YOK: "#c03030"}.get(est.status)
+        style = "font-size: 15pt; font-weight: bold;" + (f" color: {color};" if color else "")
+        if self.est_title.styleSheet() != style:
+            self.est_title.setStyleSheet(style)
+        self.live_view.estimate_text = title
+
     def _section_core_count(self) -> int | None:
         """Yakalanan karede yapılan uç kesit analizinin damar sayısı (yoksa None)."""
         sec = (getattr(self, "analysis_panel", None) and self.analysis_panel.results.get("section")) or {}
@@ -2027,7 +2089,7 @@ class MainWindow(QMainWindow):
         self.last_ranked = ranked
         top = [r for r in (ranked or [])[:8]] if ranked is not None else res.candidates[:8]
         ids = (res.match_status.value, res.core_count, tuple(c.entry.id for c in top),
-               tuple(round(getattr(c, "combined", c.score), 3) for c in top))
+               tuple(round(c.combined if hasattr(c, "combined") else c.score, 3) for c in top))
         base = diameter_text(self.last_result) if self.last_result is not None else "—"
         if res.match_status in (_MS.NOT_CALIBRATED, _MS.NOT_MEASURED):
             short = "Katalog: mm ölçek gerekli" if res.match_status is _MS.NOT_CALIBRATED else "Katalog: —"
@@ -2039,6 +2101,10 @@ class MainWindow(QMainWindow):
                                                          if len(res.candidates) > 1 else "")
             if res.estimated:
                 short += " · TAHMİNİ"
+        self._show_estimate(res, ranked)
+        est = self.last_estimate
+        if est is not None:
+            short = est.short_text() + ("" if est.best is None or self.estimate_tracker.stable else "  (değişiyor)")
         self.readout_label.setText(f"{base}  |  {short}")
         if ids == self._match_ids:
             return
@@ -2091,6 +2157,8 @@ class MainWindow(QMainWindow):
             if self.live_check.isChecked() and self.last_catalog_check is not None
             else None
         )
+        if self.captured_catalog_check is not None and self.last_estimate is not None:
+            self.captured_catalog_check["cable_estimate"] = self.last_estimate.as_dict()   # v0.28
         self.capture_view.show_frame(frame)
         if self.frozen:
             self._last_frame = frame
