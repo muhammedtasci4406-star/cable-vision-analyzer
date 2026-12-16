@@ -1,0 +1,40 @@
+{
+ "table_id": "433",
+ "title_tr": "Aşırı yük ve kısa devre koruma kuralları",
+ "standard_ref": "IEC 60364-4-43 madde 433 / 434",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G6, H28, G47",
+ "source_url": "https://www.electrical-installation.org/enwiki/Practical_values_for_a_protective_scheme",
+ "source_revision": "oldid=29756",
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "IB <= In <= Iz; I2 <= 1,45 Iz. Devre kesicide I2 <= 1,45 In olduğundan ikinci koşul kendiliğinden sağlanır.",
+  "gG sigorta: In <= Iz/k3; In < 16 A için k3 = 1,31, In >= 16 A için k3 = 1,10.",
+  "Ani açma akımı (Fig. H28, IEC 60898): B 3-5 In, C 5-10 In, D 10-20 In. Hesapta üst sınır kullanılır. Kaynak notu: IEC 60898 D için üst sınırı 50 In verir; kaynak 20 In kullanır.",
+  "IEC 60947-2 endüstriyel kesicide Im +/-%20 toleranslı; en kötü durum 1,2 Im (Calculation of minimum levels...).",
+  "En düşük kısa devre (geleneksel yöntem): Isc_min = 0,8 U / Zd, Zd = rho1 . 2L / S; 120 mm2 üstünde R'ye 150:+%15, 185:+%20, 240:+%25, 300:+%30 eklenir (kaynak notu)."
+ ],
+ "source_urls": [
+  "https://www.electrical-installation.org/enwiki/Practical_values_for_a_protective_scheme",
+  "https://www.electrical-installation.org/enwiki/Fundamental_characteristics_of_a_circuit-breaker",
+  "https://www.electrical-installation.org/enwiki/Calculation_of_minimum_levels_of_short-circuit_current"
+ ],
+ "fuse_gg_k3": {
+  "below_16A": 1.31,
+  "from_16A": 1.1
+ },
+ "mcb_im_max_multiple": {
+  "B": 5.0,
+  "C": 10.0,
+  "D": 20.0
+ },
+ "industrial_im_tolerance": 1.2,
+ "min_sc_voltage_factor": 0.8,
+ "skin_increase_pct": {
+  "150": 15,
+  "185": 20,
+  "240": 25,
+  "300": 30
+ }
+}

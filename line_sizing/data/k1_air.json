@@ -1,0 +1,44 @@
+{
+ "table_id": "B.52.14",
+ "title_tr": "Hava sıcaklığı düzeltme katsayısı k1 (referans 30 C)",
+ "standard_ref": "IEC 60364-5-52 Tablo B.52.14",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G12",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [],
+ "factors": {
+  "PVC": {
+   "10": 1.22,
+   "15": 1.17,
+   "20": 1.12,
+   "25": 1.06,
+   "30": 1.0,
+   "35": 0.94,
+   "40": 0.87,
+   "45": 0.79,
+   "50": 0.71,
+   "55": 0.61,
+   "60": 0.5
+  },
+  "XLPE": {
+   "10": 1.15,
+   "15": 1.12,
+   "20": 1.08,
+   "25": 1.04,
+   "30": 1.0,
+   "35": 0.96,
+   "40": 0.91,
+   "45": 0.87,
+   "50": 0.82,
+   "55": 0.76,
+   "60": 0.71,
+   "65": 0.65,
+   "70": 0.58,
+   "75": 0.5,
+   "80": 0.41
+  }
+ }
+}

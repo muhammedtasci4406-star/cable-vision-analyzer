@@ -1,0 +1,16 @@
+{
+ "table_id": "G29",
+ "title_tr": "Gerilim düşümü formülü ve varsayılan reaktans",
+ "standard_ref": "IEC 60364-5-52 Ek G",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G29",
+ "source_url": "https://www.electrical-installation.org/enwiki/Calculation_of_voltage_drop_in_steady_load_conditions",
+ "source_revision": "oldid=29653",
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Kaynak: X, 50 mm2 altında ihmal edilebilir; başka bilgi yoksa X = 0,08 ohm/km alın.",
+  "Bu program X'i tüm kesitlerde hesaba katar (ihtiyatlı)."
+ ],
+ "default_reactance_ohm_per_km": 0.08
+}

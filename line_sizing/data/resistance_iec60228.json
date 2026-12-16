@@ -1,0 +1,71 @@
+{
+ "table_id": "IEC60228",
+ "title_tr": "En yüksek DC iletken direnci, 20 C (ohm/km)",
+ "standard_ref": "IEC 60228:2023 Tablo 3-4 (BS EN IEC 60228:2024)",
+ "source_name": "myCableEngineering, Conductor Resistance: DC, AC, Temperature and IEC 60228 Values",
+ "source_url": "https://mycableengineering.com/conductor-resistance/",
+ "source_revision": "2026-10-19",
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Kaynak: myCableEngineering 'Conductor Resistance' sayfası; değerlerin BS EN IEC 60228:2024 ile kontrol edildiğini belirtir.",
+  "Sıcaklık katsayısı alpha20: bakır 0,00393, alüminyum 0,00403 1/K (aynı sayfa, IEC 60228 Ek B)."
+ ],
+ "alpha20": {
+  "CU": 0.00393,
+  "AL": 0.00403
+ },
+ "copper_class2": {
+  "1.5": 12.1,
+  "2.5": 7.41,
+  "4": 4.61,
+  "6": 3.08,
+  "10": 1.83,
+  "16": 1.15,
+  "25": 0.727,
+  "35": 0.524,
+  "50": 0.387,
+  "70": 0.268,
+  "95": 0.193,
+  "120": 0.153,
+  "150": 0.124,
+  "185": 0.0991,
+  "240": 0.0754,
+  "300": 0.0601,
+  "400": 0.047
+ },
+ "aluminium_class2": {
+  "10": 3.08,
+  "16": 1.91,
+  "25": 1.2,
+  "35": 0.868,
+  "50": 0.641,
+  "70": 0.443,
+  "95": 0.32,
+  "120": 0.253,
+  "150": 0.206,
+  "185": 0.164,
+  "240": 0.125,
+  "300": 0.1,
+  "400": 0.0778
+ },
+ "copper_class5": {
+  "1.5": 13.3,
+  "2.5": 7.98,
+  "4": 4.95,
+  "6": 3.3,
+  "10": 1.91,
+  "16": 1.21,
+  "25": 0.78,
+  "35": 0.554,
+  "50": 0.386,
+  "70": 0.272,
+  "95": 0.206,
+  "120": 0.161,
+  "150": 0.129,
+  "185": 0.106,
+  "240": 0.0801,
+  "300": 0.0641
+ }
+}

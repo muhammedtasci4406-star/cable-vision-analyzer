@@ -20,6 +20,7 @@ datas += [
     (str(ROOT / "catalog" / "data"), "catalog/data"),
     (str(ROOT / "database" / "migrations"), "database/migrations"),
     (str(ROOT / "validation" / "sablonlar"), "validation/sablonlar"),
+    (str(ROOT / "line_sizing" / "data"), "line_sizing/data"),
     (str(ROOT / "requirements.txt"), "."),
     (str(ROOT / "requirements-lock.txt"), "."),
     (str(ROOT / "README.md"), "."),

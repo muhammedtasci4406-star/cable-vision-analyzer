@@ -94,7 +94,16 @@ def _lib_checks() -> list[tuple[str, Callable[[], str]]]:
             raise RuntimeError(msg)
         return msg
 
-    return [("Grafik (pyqtgraph)", pyqtgraph), ("Görüntü işleme", opencv), ("ONNX çalışma zamanı", onnx)]
+    def line_sizing() -> str:
+        from line_sizing import LineInput, load_tables, size_line
+
+        tables = load_tables()
+        res = size_line(LineInput(length_m=50, current_a=32, system="3F", vdrop_limit_pct=5.0), tables)
+        return f"{len(tables.all_meta())} kaynaklı tablo, örnek öneri " + (
+            f"{res.recommended.section_mm2:g} mm²" if res.recommended else "yok")
+
+    return [("Grafik (pyqtgraph)", pyqtgraph), ("Görüntü işleme", opencv), ("Hat hesabı tabloları", line_sizing),
+            ("ONNX çalışma zamanı", onnx)]
 
 
 def run(print_fn: Callable[[str], None] = print, include_onnx: bool = True) -> int:

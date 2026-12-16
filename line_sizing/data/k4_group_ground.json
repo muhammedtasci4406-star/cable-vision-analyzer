@@ -1,0 +1,130 @@
+{
+ "table_id": "B.52.18",
+ "title_tr": "Gruplama azaltma katsayısı k4 (toprakta, kablolar arası açıklık)",
+ "standard_ref": "IEC 60364-5-52 Tablo B.52.18 (kaynakta tablo numarası yazmıyor)",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G18",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Kaynak sayfada tablonun doğrudan gömülü mu kanal içi mi olduğu açık yazmıyor; IEC metniyle doğrulanmalı.",
+  "Kaynakta 16 devre / 0,5 m değeri 0,38 görünüyor; komşu değerlerle (0,71 ve 0,66) tutarsız olduğu için KULLANILMADI (VERİ YOK).",
+  "1 devre satırı tanım gereği 1,00 alınmıştır (kaynak tablo 2 devreden başlar)."
+ ],
+ "clearances": [
+  "TOUCHING",
+  "ONE_DIAMETER",
+  "0.125",
+  "0.25",
+  "0.5"
+ ],
+ "clearance_labels_tr": [
+  "Bitişik",
+  "Bir kablo çapı",
+  "0,125 m",
+  "0,25 m",
+  "0,5 m"
+ ],
+ "counts": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  12,
+  16,
+  20
+ ],
+ "factors": [
+  [
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  [
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.9
+  ],
+  [
+   0.65,
+   0.7,
+   0.75,
+   0.8,
+   0.85
+  ],
+  [
+   0.6,
+   0.6,
+   0.7,
+   0.75,
+   0.8
+  ],
+  [
+   0.55,
+   0.55,
+   0.65,
+   0.7,
+   0.8
+  ],
+  [
+   0.5,
+   0.55,
+   0.6,
+   0.7,
+   0.8
+  ],
+  [
+   0.45,
+   0.51,
+   0.59,
+   0.67,
+   0.76
+  ],
+  [
+   0.43,
+   0.48,
+   0.57,
+   0.65,
+   0.75
+  ],
+  [
+   0.41,
+   0.46,
+   0.55,
+   0.63,
+   0.74
+  ],
+  [
+   0.36,
+   0.42,
+   0.51,
+   0.59,
+   0.71
+  ],
+  [
+   0.32,
+   0.38,
+   0.47,
+   0.56,
+   null
+  ],
+  [
+   0.29,
+   0.35,
+   0.44,
+   0.53,
+   0.66
+  ]
+ ]
+}

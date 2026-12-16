@@ -1,0 +1,206 @@
+{
+ "table_id": "B.52-1(D)",
+ "title_tr": "Akım taşıma kapasitesi (A), gömülü kablolar D1/D2, 20 C toprak, 2,5 K.m/W",
+ "standard_ref": "IEC 60364-5-52 Tablo B.52-1 (Fig. G23)",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G23",
+ "source_url": "https://www.electrical-installation.org/enwiki/Recommended_simplified_approach_for_cable_sizing",
+ "source_revision": "oldid=29616",
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Referans toprak sıcaklığı 20 C, toprak ısıl direnci 2,5 K.m/W (General method for cable sizing)."
+ ],
+ "ground_reference_c": 20,
+ "soil_resistivity_reference": 2.5,
+ "copper": {
+  "1.5": {
+   "PVC2": 22.0,
+   "PVC3": 18.0,
+   "XLPE2": 26.0,
+   "XLPE3": 22.0
+  },
+  "2.5": {
+   "PVC2": 29.0,
+   "PVC3": 24.0,
+   "XLPE2": 34.0,
+   "XLPE3": 29.0
+  },
+  "4": {
+   "PVC2": 38.0,
+   "PVC3": 31.0,
+   "XLPE2": 44.0,
+   "XLPE3": 37.0
+  },
+  "6": {
+   "PVC2": 47.0,
+   "PVC3": 39.0,
+   "XLPE2": 56.0,
+   "XLPE3": 46.0
+  },
+  "10": {
+   "PVC2": 63.0,
+   "PVC3": 52.0,
+   "XLPE2": 73.0,
+   "XLPE3": 61.0
+  },
+  "16": {
+   "PVC2": 81.0,
+   "PVC3": 67.0,
+   "XLPE2": 95.0,
+   "XLPE3": 79.0
+  },
+  "25": {
+   "PVC2": 104.0,
+   "PVC3": 86.0,
+   "XLPE2": 121.0,
+   "XLPE3": 101.0
+  },
+  "35": {
+   "PVC2": 125.0,
+   "PVC3": 103.0,
+   "XLPE2": 146.0,
+   "XLPE3": 122.0
+  },
+  "50": {
+   "PVC2": 148.0,
+   "PVC3": 122.0,
+   "XLPE2": 173.0,
+   "XLPE3": 144.0
+  },
+  "70": {
+   "PVC2": 183.0,
+   "PVC3": 151.0,
+   "XLPE2": 213.0,
+   "XLPE3": 178.0
+  },
+  "95": {
+   "PVC2": 216.0,
+   "PVC3": 179.0,
+   "XLPE2": 252.0,
+   "XLPE3": 211.0
+  },
+  "120": {
+   "PVC2": 246.0,
+   "PVC3": 203.0,
+   "XLPE2": 287.0,
+   "XLPE3": 240.0
+  },
+  "150": {
+   "PVC2": 278.0,
+   "PVC3": 230.0,
+   "XLPE2": 324.0,
+   "XLPE3": 271.0
+  },
+  "185": {
+   "PVC2": 312.0,
+   "PVC3": 258.0,
+   "XLPE2": 363.0,
+   "XLPE3": 304.0
+  },
+  "240": {
+   "PVC2": 361.0,
+   "PVC3": 297.0,
+   "XLPE2": 419.0,
+   "XLPE3": 351.0
+  },
+  "300": {
+   "PVC2": 408.0,
+   "PVC3": 336.0,
+   "XLPE2": 474.0,
+   "XLPE3": 396.0
+  }
+ },
+ "aluminium": {
+  "2.5": {
+   "PVC2": 22.0,
+   "PVC3": 18.5,
+   "XLPE2": 26.0,
+   "XLPE3": 22.0
+  },
+  "4": {
+   "PVC2": 29.0,
+   "PVC3": 24.0,
+   "XLPE2": 34.0,
+   "XLPE3": 29.0
+  },
+  "6": {
+   "PVC2": 36.0,
+   "PVC3": 30.0,
+   "XLPE2": 42.0,
+   "XLPE3": 36.0
+  },
+  "10": {
+   "PVC2": 48.0,
+   "PVC3": 40.0,
+   "XLPE2": 56.0,
+   "XLPE3": 47.0
+  },
+  "16": {
+   "PVC2": 62.0,
+   "PVC3": 52.0,
+   "XLPE2": 73.0,
+   "XLPE3": 61.0
+  },
+  "25": {
+   "PVC2": 80.0,
+   "PVC3": 66.0,
+   "XLPE2": 93.0,
+   "XLPE3": 78.0
+  },
+  "35": {
+   "PVC2": 96.0,
+   "PVC3": 80.0,
+   "XLPE2": 112.0,
+   "XLPE3": 94.0
+  },
+  "50": {
+   "PVC2": 113.0,
+   "PVC3": 94.0,
+   "XLPE2": 132.0,
+   "XLPE3": 112.0
+  },
+  "70": {
+   "PVC2": 140.0,
+   "PVC3": 117.0,
+   "XLPE2": 163.0,
+   "XLPE3": 138.0
+  },
+  "95": {
+   "PVC2": 166.0,
+   "PVC3": 138.0,
+   "XLPE2": 193.0,
+   "XLPE3": 164.0
+  },
+  "120": {
+   "PVC2": 189.0,
+   "PVC3": 157.0,
+   "XLPE2": 220.0,
+   "XLPE3": 186.0
+  },
+  "150": {
+   "PVC2": 213.0,
+   "PVC3": 178.0,
+   "XLPE2": 249.0,
+   "XLPE3": 210.0
+  },
+  "185": {
+   "PVC2": 240.0,
+   "PVC3": 200.0,
+   "XLPE2": 279.0,
+   "XLPE3": 236.0
+  },
+  "240": {
+   "PVC2": 277.0,
+   "PVC3": 230.0,
+   "XLPE2": 322.0,
+   "XLPE3": 272.0
+  },
+  "300": {
+   "PVC2": 313.0,
+   "PVC3": 260.0,
+   "XLPE2": 364.0,
+   "XLPE3": 308.0
+  }
+ }
+}

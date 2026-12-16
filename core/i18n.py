@@ -24,6 +24,8 @@ EN: dict[str, str] = {
     "Modeli eğit ve değerlendir": "Train and evaluate model", "PDF rapor…": "PDF report…",
     "Rapor şablonu (firma, logo, imza)…": "Report template (company, logo, signature)…",
     "SPC kontrol kartı (X̄–R, Cp/Cpk)…": "SPC control chart (X̄–R, Cp/Cpk)…",
+    "Hat hesabı (kablo kesiti, gerilim düşümü, kısa devre)…": "Line sizing (cable size, voltage drop, short circuit)…",
+    "Hat Hesabı (kablo kesiti)": "Line Sizing (cable size)",
     "Simülasyon penceresi (sanal kablo + sanal kamera)…": "Simulation window (virtual cable + virtual camera)…",
     "Yerleşik dedektöre dön": "Revert to built-in detector", "Yerleşik modele dön": "Revert to built-in model",
     "Ölçümleri CSV dışa aktar…": "Export measurements to CSV…", "Çıkış": "Exit",

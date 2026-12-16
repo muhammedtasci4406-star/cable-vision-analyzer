@@ -511,6 +511,8 @@ class MainWindow(QMainWindow):
         m_meas.addAction("Kalite kuralları (yalıtım / kılıf en ince kalınlık, kaynaklı)…", self.open_qc_rules)
         m_meas.addAction("Doğrulama sihirbazı (%90 hedefi, Gage R&R)…", self.open_validation)
         m_meas.addAction("SPC kontrol kartı (X̄–R, Cp/Cpk)…", self.open_spc)
+        m_meas.addSeparator()
+        m_meas.addAction("Hat hesabı (kablo kesiti, gerilim düşümü, kısa devre)…", self.open_line_sizing)
         self.menu_meas = m_meas
         m_ai = mb.addMenu("&Yapay Zekâ")
         m_ai.addAction(self.act_label)
@@ -1185,6 +1187,19 @@ class MainWindow(QMainWindow):
         self.audit_dialog = dlg
         dlg.show()
         return dlg
+
+    def open_line_sizing(self):
+        """v0.26: hat hesabı penceresi (ayrı sekmeler). Ölçüm akışından bağımsızdır."""
+        from interface.line_sizing_window import LineSizingWindow
+
+        win = getattr(self, "line_sizing_window", None)
+        if win is None:
+            win = LineSizingWindow(self)
+            win.calculated.connect(lambda r: self.log_event("Hat hesabı: " + r.summary_tr))
+            self.line_sizing_window = win
+        win.show()
+        win.raise_()
+        return win
 
     def open_spc(self):
         from interface.spc_dialog import SpcDialog

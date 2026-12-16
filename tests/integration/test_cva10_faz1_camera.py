@@ -225,7 +225,7 @@ def test_window_close_during_reconnect_returns_idle(qtbot, window):
 
 def test_page_map_has_13_pages_and_honest_status():
     from interface.navigation import PAGES, STATUS_PLANNED
-    assert len(PAGES) == 13 and len({p.key for p in PAGES}) == 13
+    assert len(PAGES) == 14 and len({p.key for p in PAGES}) == 14
     for p in PAGES:
         if p.status == STATUS_PLANNED:
             assert p.target == "" and p.phase and p.missing_tr      # planlı sayfa bir yere götürmez
@@ -246,4 +246,4 @@ def test_go_to_page_navigates_and_never_fakes_planned(qtbot, window, monkeypatch
     idx = win.tabs.currentIndex()
     assert win.go_to_page("dashboard") == "PLANLI"          # v0.19: manuel ölçüm artık KISMI (Faz 2)
     assert win.tabs.currentIndex() == idx and shown and "henüz yok" in shown[-1][1]
-    assert len(win.page_actions) == 13
+    assert len(win.page_actions) == 14

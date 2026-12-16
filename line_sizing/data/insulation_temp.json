@@ -1,0 +1,16 @@
+{
+ "table_id": "G11",
+ "title_tr": "Yalıtım türüne göre iletken en yüksek çalışma sıcaklığı",
+ "standard_ref": "IEC 60364-5-52 Tablo 52.1",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G11",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [],
+ "max_temp_c": {
+  "PVC": 70,
+  "XLPE": 90
+ }
+}

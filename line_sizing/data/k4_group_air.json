@@ -1,0 +1,139 @@
+{
+ "table_id": "B.52.17",
+ "title_tr": "Gruplama azaltma katsayısı k4 (havada, birbirine değen devreler)",
+ "standard_ref": "IEC 60364-5-52 Tablo B.52.17",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G16",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Tek katmanlı dizilimlerde 9 devreden fazlası için ek azaltma yoktur (kaynak).",
+  "Tablodaki sayılar arasında kalan devre sayısında bir üst (daha kötü) sütun kullanılır."
+ ],
+ "counts": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  12,
+  16,
+  20
+ ],
+ "arrangements": {
+  "BUNCHED": {
+   "label_tr": "Demet halinde: havada, yüzeyde, gömme veya kapalı (A-F)",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F"
+   ],
+   "factors": [
+    1.0,
+    0.8,
+    0.7,
+    0.65,
+    0.6,
+    0.57,
+    0.54,
+    0.52,
+    0.5,
+    0.45,
+    0.41,
+    0.38
+   ]
+  },
+  "WALL_SINGLE": {
+   "label_tr": "Duvar, döşeme veya delik olmayan tava üzerinde tek katman (C)",
+   "methods": [
+    "C"
+   ],
+   "factors": [
+    1.0,
+    0.85,
+    0.79,
+    0.75,
+    0.73,
+    0.72,
+    0.72,
+    0.71,
+    0.7,
+    0.7,
+    0.7,
+    0.7
+   ]
+  },
+  "CEILING_SINGLE": {
+   "label_tr": "Ahşap tavana doğrudan tek katman (C)",
+   "methods": [
+    "C"
+   ],
+   "factors": [
+    0.95,
+    0.81,
+    0.72,
+    0.68,
+    0.66,
+    0.64,
+    0.63,
+    0.62,
+    0.61,
+    0.61,
+    0.61,
+    0.61
+   ]
+  },
+  "PERF_TRAY_SINGLE": {
+   "label_tr": "Delikli yatay/dikey tava üzerinde tek katman (E, F)",
+   "methods": [
+    "E",
+    "F"
+   ],
+   "factors": [
+    1.0,
+    0.88,
+    0.82,
+    0.77,
+    0.75,
+    0.73,
+    0.73,
+    0.72,
+    0.72,
+    0.72,
+    0.72,
+    0.72
+   ]
+  },
+  "LADDER_SINGLE": {
+   "label_tr": "Merdiven tava veya kelepçe üzerinde tek katman (E, F)",
+   "methods": [
+    "E",
+    "F"
+   ],
+   "factors": [
+    1.0,
+    0.87,
+    0.82,
+    0.8,
+    0.8,
+    0.79,
+    0.79,
+    0.78,
+    0.78,
+    0.78,
+    0.78,
+    0.78
+   ]
+  }
+ }
+}

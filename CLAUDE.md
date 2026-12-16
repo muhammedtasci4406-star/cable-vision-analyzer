@@ -250,3 +250,15 @@
   canvas ve alembic.testing ALINMAZ (pyqtgraph.examples toplanırken PyInstaller alt süreci çöküyordu).
   Linux PyInstaller derlemesi --self-test geçti, GUI --fake-camera ile açıldı (465 MB onedir).
 - Testler: `tests/unit/test_v25_orm_quantities.py`, test_v23_faz6_ui'ye büyüklük testi.
+
+## v0.26 (16.12.2026): Hat hesabı (line_sizing/)
+- `line_sizing/` Qt'siz çekirdek: tables.py (JSON yükleyici, kaynak meta zorunlu, lru_cache), calc.py
+  (LineInput.validate Türkçe hata, evaluate_section/size_line, CheckStatus GEÇ/KAL/VERİ YOK/KONTROL EDİLMEDİ),
+  report.py (PDF, reports.pdf_report yardımcıları). Arayüz: interface/line_sizing_window.py (6 sekme),
+  main_window.open_line_sizing, navigation PageSpec "line_sizing" (14 sayfa).
+- KURAL: sayısal veri yalnız line_sizing/data/*.json'dan (kaynak, erişim, durum alanlarıyla). Ara değer/dış değer
+  yok; düzeltme katsayısında daha kötü yöndeki değer; tablo dışı → None/VERİ YOK. Opsiyonel kontrol girilmezse
+  KONTROL EDİLMEDİ (GEÇ sayılmaz). R iletken çalışma sıcaklığında.
+- Sapmalar: A1 PVC 2/3 sütunları değiştirildi; B.52.18 16 devre/0,5 m (0,38) çıkarıldı. Resmi IEC metni ile
+  karşılaştırılmadı. cva.spec line_sizing/data'yı içerir; self_test "Hat hesabı tabloları" adımı.
+- Testler: tests/unit/test_v26_line_sizing.py, tests/integration/test_v26_line_sizing_ui.py.

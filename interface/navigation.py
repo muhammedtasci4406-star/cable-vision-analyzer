@@ -1,6 +1,6 @@
 """CVA 1.0 sayfa haritası (Faz 1 iskeleti).
 
-Master prompttaki 13 ana sayfa burada tanımlıdır. Mevcut paneller yerinde kalır (dock + sekme düzeni
+Master prompttaki 13 ana sayfa + v0.26 Hat Hesabı burada tanımlıdır. Mevcut paneller yerinde kalır (dock + sekme düzeni
 taşınmadı); her sayfa ya mevcut bir panele/pencereye götürür ya da henüz yapılmadıysa bunu açıkça söyler.
 Yapılmamış bir sayfa "hazır" gibi gösterilmez.
 
@@ -57,6 +57,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("quality", "Kalite Kontrol", "Quality Control", STATUS_VAR, "tab:4"),
     PageSpec("history", "Ölçüm Geçmişi", "Measurement History", STATUS_VAR, "bottom:2"),
     PageSpec("reports", "Raporlar", "Reports", STATUS_VAR, "bottom:2"),
+    PageSpec("line_sizing", "Hat Hesabı (kablo kesiti)", "Line Sizing", STATUS_VAR, "call:open_line_sizing"),
     PageSpec("settings", "Ayarlar", "Settings", STATUS_PARTIAL, "call:show_settings_help", "Faz 6",
              "Tema, dil, basit/gelişmiş mod Görünüm menüsünde; kamera ayarları Canlı Kamera sayfasında. "
              "Tek bir ayarlar sayfası yok."),

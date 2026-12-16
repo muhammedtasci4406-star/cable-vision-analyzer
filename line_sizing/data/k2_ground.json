@@ -1,0 +1,44 @@
+{
+ "table_id": "B.52.15",
+ "title_tr": "Toprak sıcaklığı düzeltme katsayısı k2 (referans 20 C)",
+ "standard_ref": "IEC 60364-5-52 Tablo B.52.15",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G13",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [],
+ "factors": {
+  "PVC": {
+   "10": 1.1,
+   "15": 1.05,
+   "20": 1.0,
+   "25": 0.95,
+   "30": 0.89,
+   "35": 0.84,
+   "40": 0.77,
+   "45": 0.71,
+   "50": 0.63,
+   "55": 0.55,
+   "60": 0.45
+  },
+  "XLPE": {
+   "10": 1.07,
+   "15": 1.04,
+   "20": 1.0,
+   "25": 0.96,
+   "30": 0.93,
+   "35": 0.89,
+   "40": 0.85,
+   "45": 0.8,
+   "50": 0.76,
+   "55": 0.71,
+   "60": 0.65,
+   "65": 0.6,
+   "70": 0.53,
+   "75": 0.46,
+   "80": 0.38
+  }
+ }
+}

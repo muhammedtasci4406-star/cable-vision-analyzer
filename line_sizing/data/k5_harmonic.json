@@ -1,0 +1,24 @@
+{
+ "table_id": "D.52.1",
+ "title_tr": "Üçüncü harmonik düzeltme katsayısı k5",
+ "standard_ref": "IEC 60364-5-52 Tablo E.52.1",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G19",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "%33 üzerinde kesit nötr akımına göre seçilir; bu program o durumu hesaplamaz (VERİ YOK)."
+ ],
+ "bands": [
+  {
+   "max_pct": 15,
+   "factor": 1.0
+  },
+  {
+   "max_pct": 33,
+   "factor": 0.86
+  }
+ ]
+}

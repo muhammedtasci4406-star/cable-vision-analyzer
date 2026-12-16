@@ -1,0 +1,42 @@
+{
+ "table_id": "B.52.16",
+ "title_tr": "Toprak ısıl direnci düzeltme katsayısı k3 (referans 2,5 K.m/W)",
+ "standard_ref": "IEC 60364-5-52 Tablo B.52.16",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G14",
+ "source_url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Kaynak notu: katsayılar ortalama değerlerdir, doğruluk +/-%5; 0,8 m derinliğe kadar kanallar için.",
+  "Kaynak notu: doğrudan gömülü kabloda 2,5 altındaki dirençler için katsayılar daha yüksek olabilir; kesin değer IEC 60287."
+ ],
+ "resistivity": [
+  0.5,
+  0.7,
+  1.0,
+  1.5,
+  2.0,
+  2.5,
+  3.0
+ ],
+ "duct": [
+  1.28,
+  1.2,
+  1.18,
+  1.1,
+  1.05,
+  1.0,
+  0.96
+ ],
+ "direct": [
+  1.88,
+  1.62,
+  1.5,
+  1.28,
+  1.12,
+  1.0,
+  0.9
+ ]
+}

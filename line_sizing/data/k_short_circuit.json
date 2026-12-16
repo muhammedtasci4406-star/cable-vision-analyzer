@@ -1,0 +1,27 @@
+{
+ "table_id": "43A",
+ "title_tr": "Kısa devre ısıl dayanım katsayısı k",
+ "standard_ref": "IEC 60364-4-43 Tablo 43A",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G52",
+ "source_url": "https://www.electrical-installation.org/enwiki/Verification_of_the_withstand_capabilities_of_cables_under_short-circuit_conditions",
+ "source_revision": "oldid=29562",
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "I2t = k2 S2, 5 saniyeye kadar geçerli (adyabatik)."
+ ],
+ "k": {
+  "CU": {
+   "PVC_LE300": 115,
+   "PVC_GT300": 103,
+   "XLPE": 143
+  },
+  "AL": {
+   "PVC_LE300": 76,
+   "PVC_GT300": 68,
+   "XLPE": 94
+  }
+ },
+ "max_time_s": 5.0
+}

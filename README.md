@@ -92,6 +92,13 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.26 (Hat hesabı)
+
+**Ölçüm → Hat hesabı…** ayrı pencerede 6 sekme açar: hat bilgileri, kesit seçimi, gerilim düşümü, akım
+kapasitesi, koruma ve kısa devre, kaynak tablolar. Direnç iletkenin çalışma sıcaklığında, reaktans ve cosφ
+hesaba katılır; akım kapasitesi döşeme yöntemine ve düzeltme katsayılarına göre kaynaklı tablolardan alınır;
+tablo dışı durumda sonuç yerine **VERİ YOK** gösterilir. Ayrıntı: `docs/V026_HAT_HESABI.md`.
+
 ### v0.25 (veritabanı yazma yolu, grafik büyüklükleri, kurulum öz-denetimi)
 
 Ölçüm, referans, numune kaydı ve ölçüm silme artık yeni veritabanı katmanından (SQLAlchemy) yapılır; ölçüm ile

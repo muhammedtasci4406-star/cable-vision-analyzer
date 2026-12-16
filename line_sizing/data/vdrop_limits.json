@@ -1,0 +1,26 @@
+{
+ "table_id": "G.52.1",
+ "title_tr": "En büyük gerilim düşümü (tesis girişinden yüke)",
+ "standard_ref": "IEC 60364-5-52 Tablo G.52.1",
+ "source_name": "Schneider Electric, Electrical Installation Guide (wiki), Fig. G27",
+ "source_url": "https://www.electrical-installation.org/enwiki/Maximum_voltage_drop_limit",
+ "source_revision": "oldid=29547",
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
+ "notes": [
+  "Ülkeden ülkeye değişir. Türkiye için Elektrik İç Tesisleri Yönetmeliği'ndeki sınır kullanıcı tarafından girilmelidir."
+ ],
+ "limits_pct": {
+  "PUBLIC_LIGHTING": 3.0,
+  "PUBLIC_OTHER": 5.0,
+  "PRIVATE_LIGHTING": 6.0,
+  "PRIVATE_OTHER": 8.0
+ },
+ "labels_tr": {
+  "PUBLIC_LIGHTING": "Dağıtım şebekesinden beslenen, aydınlatma (%3)",
+  "PUBLIC_OTHER": "Dağıtım şebekesinden beslenen, diğer (%5)",
+  "PRIVATE_LIGHTING": "Özel AG kaynağından (trafo) beslenen, aydınlatma (%6)",
+  "PRIVATE_OTHER": "Özel AG kaynağından (trafo) beslenen, diğer (%8)"
+ }
+}
