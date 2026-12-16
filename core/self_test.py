@@ -98,8 +98,11 @@ def _lib_checks() -> list[tuple[str, Callable[[], str]]]:
         from line_sizing import LineInput, load_tables, size_line
 
         tables = load_tables()
-        res = size_line(LineInput(length_m=50, current_a=32, system="3F", vdrop_limit_pct=5.0), tables)
-        return f"{len(tables.all_meta())} kaynaklı tablo, örnek öneri " + (
+        from line_sizing import cable_types
+
+        res = size_line(LineInput(length_m=50, current_a=32, system="3F", vdrop_limit_pct=5.0, cable_type="NYY"),
+                        tables)
+        return f"{len(tables.all_meta())} kaynaklı tablo, {len(cable_types(tables))} kablo tipi, örnek NYY öneri " + (
             f"{res.recommended.section_mm2:g} mm²" if res.recommended else "yok")
 
     return [("Grafik (pyqtgraph)", pyqtgraph), ("Görüntü işleme", opencv), ("Hat hesabı tabloları", line_sizing),

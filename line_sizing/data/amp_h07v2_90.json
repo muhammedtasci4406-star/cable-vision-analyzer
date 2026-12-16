@@ -1,0 +1,118 @@
+{
+ "table_id": "EUPEN-4.4.3",
+ "title_tr": "H07V2-U/R/K ısıya dayanıklı PVC, 90 °C — A1/B1 akım kapasitesi",
+ "standard_ref": "HD 60364-5-52 (A1, B1), 90 °C",
+ "source_name": "Eupen, Technical Data for Harmonised Cables, bölüm 4.4.3",
+ "source_url": "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak belgedeki değerler aynen aktarıldı.",
+ "notes": [
+  "Yalnız A1 ve B1 için verilmiştir.",
+  "Gruplama: IEC B.52.17 demet satırı (kaynaktaki A1/B1 grup değerleriyle 2–9 aynı)."
+ ],
+ "max_conductor_temp_c": 90,
+ "reference_ambient_c": 30,
+ "ground": false,
+ "methods": {
+  "A1": {
+   "2": {
+    "1.5": 19,
+    "2.5": 26,
+    "4": 35,
+    "6": 45,
+    "10": 61,
+    "16": 81,
+    "25": 106,
+    "35": 131,
+    "50": 158,
+    "70": 200,
+    "95": 241,
+    "120": 278,
+    "150": 318,
+    "185": 362,
+    "240": 424,
+    "300": 486
+   },
+   "3": {
+    "1.5": 17,
+    "2.5": 23,
+    "4": 31,
+    "6": 40,
+    "10": 54,
+    "16": 73,
+    "25": 95,
+    "35": 117,
+    "50": 141,
+    "70": 179,
+    "95": 216,
+    "120": 249,
+    "150": 285,
+    "185": 324,
+    "240": 380,
+    "300": 435
+   }
+  },
+  "B1": {
+   "2": {
+    "1.5": 23,
+    "2.5": 31,
+    "4": 42,
+    "6": 54,
+    "10": 75,
+    "16": 100,
+    "25": 133,
+    "35": 164,
+    "50": 198,
+    "70": 253,
+    "95": 306,
+    "120": 354,
+    "150": 393,
+    "185": 449,
+    "240": 528,
+    "300": 603
+   },
+   "3": {
+    "1.5": 20,
+    "2.5": 28,
+    "4": 37,
+    "6": 48,
+    "10": 66,
+    "16": 88,
+    "25": 117,
+    "35": 144,
+    "50": 175,
+    "70": 222,
+    "95": 269,
+    "120": 312,
+    "150": 342,
+    "185": 384,
+    "240": 450,
+    "300": 514
+   }
+  }
+ },
+ "temp_factors": {
+  "10": 1.15,
+  "15": 1.12,
+  "20": 1.08,
+  "25": 1.04,
+  "30": 1.0,
+  "35": 0.96,
+  "40": 0.91,
+  "45": 0.87,
+  "50": 0.82,
+  "55": 0.76,
+  "60": 0.71,
+  "65": 0.65,
+  "70": 0.58,
+  "75": 0.5,
+  "80": 0.41,
+  "85": 0.29
+ },
+ "group_methods": {
+  "A1": "A1",
+  "B1": "B1"
+ }
+}

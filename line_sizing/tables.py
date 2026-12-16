@@ -18,8 +18,10 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 
 MATERIALS = ("CU", "AL")
 MATERIAL_TR = {"CU": "Bakır", "AL": "Alüminyum"}
-INSULATIONS = ("PVC", "XLPE")
-INSULATION_TR = {"PVC": "PVC (70 °C)", "XLPE": "XLPE / EPR (90 °C)"}
+INSULATIONS = ("PVC", "XLPE")            # genel (tipsiz) hesapta seçilebilenler
+TYPE_INSULATIONS = ("PVC90", "RUBBER60", "PV120")   # yalnız kablo tipi üzerinden gelir
+INSULATION_TR = {"PVC": "PVC (70 °C)", "XLPE": "XLPE / EPR (90 °C)", "PVC90": "Isıya dayanıklı PVC (90 °C)",
+                 "RUBBER60": "Kauçuk (60 °C)", "PV120": "Çapraz bağlı halojensiz, solar (120 °C)"}
 AIR_METHODS = ("A1", "A2", "B1", "B2", "C", "E", "F")
 METHOD_D = "D"
 METHODS = AIR_METHODS + (METHOD_D,)
@@ -32,7 +34,14 @@ METHOD_TR = {
     "E": "E — Serbest havada (delikli tava, merdiven) çok damarlı kablo",
     "F": "F — Serbest havada birbirine değen tek damarlı kablolar",
     "D": "D1/D2 — Toprağa gömülü (kanal içinde veya doğrudan)",
+    "CORD": "Esnek kordon, serbest (kaynak tabloda yöntem belirtilmemiş)",
+    "PV_FREE_AIR": "Solar: tek kablo serbest havada",
+    "PV_SURFACE": "Solar: tek kablo yüzey üzerinde",
+    "PV_TOUCHING": "Solar: iki yüklü kablo yan yana, yüzey üzerinde",
 }
+# kablo tipine göre akım tablosu dosyaları (anahtar = cable_types.json 'ampacity_model')
+TAB_MODELS = {"H07V_70": "amp_h07v", "H07V2_90": "amp_h07v2", "RUBBER60": "amp_rubber60", "CORD60": "amp_cord60",
+              "PV": "amp_pv"}
 
 FILES = {
     "ampacity_air": "ampacity_c521.json",
@@ -49,6 +58,15 @@ FILES = {
     "vdrop_limits": "vdrop_limits.json",
     "k_sc": "k_short_circuit.json",
     "protection": "protection.json",
+    "cable_types": "cable_types.json",
+    "amp_h07v": "amp_h07v_70.json",
+    "amp_h07v2": "amp_h07v2_90.json",
+    "amp_rubber60": "amp_rubber60.json",
+    "amp_cord60": "amp_cord60.json",
+    "amp_pv": "amp_pv_en50618.json",
+    "resistance_extra": "resistance_extra.json",
+    "reactance": "reactance_ct158.json",
+    "vdrop_limits_tr": "vdrop_limits_tr.json",
 }
 
 
@@ -101,15 +119,26 @@ class LineTables:
         return [dict(self.meta(n), key=n, file=FILES[n]) for n in FILES]
 
     # ------------------------------------------------------------- sıcaklık
-    def max_conductor_temp(self, insulation: str) -> float:
-        return float(self.raw["insulation"]["max_temp_c"][insulation])
+    def max_conductor_temp(self, insulation: str, model: str | None = None) -> float:
+        if insulation in self.raw["insulation"]["max_temp_c"]:
+            return float(self.raw["insulation"]["max_temp_c"][insulation])
+        if model in TAB_MODELS:
+            return float(self.raw[TAB_MODELS[model]]["max_conductor_temp_c"])
+        raise KeyError(f"{insulation} için en yüksek iletken sıcaklığı yok")
 
     # ------------------------------------------------------------ direnç
     def alpha20(self, material: str) -> float:
         return float(self.raw["resistance"]["alpha20"][material])
 
-    def resistance20(self, material: str, section: float, conductor_class: int = 2) -> Lookup:
+    def resistance20(self, material: str, section: float, conductor_class: int = 2, tinned: bool = False) -> Lookup:
         t = self.raw["resistance"]
+        if material == "CU" and conductor_class == 5 and tinned:
+            x = self.raw["resistance_extra"]
+            v = x["copper_class5_tinned"].get(_skey(section))
+            tid = x["table_id"]
+            if v is None:
+                return Lookup(None, f"{tid}: kalaylı sınıf 5 {section:g} mm² için direnç yok", tid)
+            return Lookup(float(v), f"R20 = {v:g} Ω/km (EN 60228 sınıf 5, kalaylı; {tid})", tid)
         if material == "AL":
             col = "aluminium_class2"
         elif conductor_class == 5:
@@ -117,6 +146,11 @@ class LineTables:
         else:
             col = "copper_class2"
         v = t[col].get(_skey(section))
+        if v is None and col == "copper_class5":
+            x = self.raw["resistance_extra"]
+            v = x["copper_class5_bare"].get(_skey(section))
+            if v is not None:
+                return Lookup(float(v), f"R20 = {v:g} Ω/km (EN 60228 sınıf 5; {x['table_id']})", x["table_id"])
         if v is None:
             return Lookup(None, f"IEC 60228 tablosunda {MATERIAL_TR[material]} {section:g} mm² "
                                 f"(sınıf {conductor_class}) için direnç yok", "IEC60228")
@@ -234,14 +268,95 @@ class LineTables:
         t = self.raw["vdrop_limits"]
         return {k: (t["labels_tr"][k], float(v)) for k, v in t["limits_pct"].items()}
 
+    def reactance_layouts(self) -> dict[str, tuple[str, float]]:
+        return {k: (v["label_tr"], float(v["x"])) for k, v in self.raw["reactance"]["layouts"].items()}
+
+    def typical_reactance(self, layout: str) -> Lookup:
+        t = self.raw["reactance"]
+        lay = t["layouts"].get(layout)
+        if lay is None:
+            return Lookup(None, f"{t['table_id']}: '{layout}' dizilimi tabloda yok", t["table_id"])
+        return Lookup(float(lay["x"]), f"X = {lay['x']:g} Ω/km, tipik ortalama ({lay['label_tr']}; {t['table_id']})",
+                      t["table_id"])
+
+    def vdrop_presets_tr(self) -> dict[str, tuple[str, float]]:
+        t = self.raw["vdrop_limits_tr"]
+        return {k: (t["labels_tr"][k], float(v)) for k, v in t["limits_pct"].items()}
+
+    # ------------------------------------------ kablo tipine özel akım tabloları
+    def tab(self, model: str) -> dict:
+        return self.raw[TAB_MODELS[model]]
+
+    def tab_methods(self, model: str) -> list[str]:
+        return list(self.tab(model)["methods"])
+
+    def tab_column(self, model: str, loaded: int, cores: int | None, method: str) -> str | None:
+        t = self.tab(model)
+        cols = t["methods"].get(method, {})
+        if t.get("column_by_cores") and method == "E":
+            if not cores:
+                return None
+            key = f"{cores}C-{loaded}"
+            return key if key in cols else None
+        key = str(loaded)
+        return key if key in cols else None
+
+    def tab_sections(self, model: str, method: str) -> list[float]:
+        cols = self.tab(model)["methods"].get(method, {})
+        return sorted({float(s) for c in cols.values() for s in c})
+
+    def tab_ampacity(self, model: str, method: str, loaded: int, cores: int | None, section: float) -> Lookup:
+        t = self.tab(model)
+        tid = t["table_id"]
+        if method not in t["methods"]:
+            return Lookup(None, f"{tid}: {method} yöntemi bu tabloda yok", tid)
+        col = self.tab_column(model, loaded, cores, method)
+        if col is None:
+            need = " (çok damarlı kablonun damar sayısını girin)" if t.get("column_by_cores") and method == "E" else ""
+            return Lookup(None, f"{tid}: {method}, {loaded} yüklü iletken, damar {cores or '?'} için sütun yok{need}", tid)
+        v = t["methods"][method][col].get(_skey(section))
+        if v is None:
+            return Lookup(None, f"{tid}: {method}/{col}, {section:g} mm² için değer yok", tid)
+        return Lookup(float(v), f"{tid}: {method}, sütun {col} → {v:g} A", tid)
+
+    def tab_temp_factor(self, model: str, ambient_c: float) -> Lookup:
+        t = self.tab(model)
+        tid = t["table_id"]
+        fac = {float(k): float(v) for k, v in t["temp_factors"].items()}
+        keys = sorted(fac)
+        if ambient_c < keys[0]:
+            return Lookup(fac[keys[0]], f"{tid}: {ambient_c:g} °C tablo altında, {keys[0]:g} °C değeri "
+                                         f"({fac[keys[0]]:g}) kullanıldı (ihtiyatlı)", tid)
+        k = _conservative_key(keys, ambient_c, higher_is_worse=True)
+        if k is None:
+            return Lookup(None, f"{tid}: {ambient_c:g} °C için ortam düzeltmesi tabloda yok (en çok {keys[-1]:g} °C)", tid)
+        extra = "" if k == ambient_c else f" ({ambient_c:g} °C tabloda yok, bir üst satır kullanıldı)"
+        return Lookup(fac[k], f"{tid}: ortam {k:g} °C → {fac[k]:g}{extra}", tid)
+
+    def tab_group_method(self, model: str, method: str) -> str | None:
+        return self.tab(model).get("group_methods", {}).get(method)
+
+    def tab_reference_ambient(self, model: str) -> float:
+        return float(self.tab(model)["reference_ambient_c"])
+
     # ------------------------------------------------------------ kısa devre
-    def k_short_circuit(self, material: str, insulation: str, section: float) -> Lookup:
+    def k_short_circuit(self, material: str, insulation: str, section: float, k_key: str | None = "AUTO") -> Lookup:
         t = self.raw["k_sc"]
-        if insulation == "XLPE":
+        if k_key == "AUTO":
+            k_key = insulation if insulation in ("XLPE", "PVC", "RUBBER60") else None
+        if k_key is None:
+            return Lookup(None, f"{t['table_id']}: {INSULATION_TR.get(insulation, insulation)} için k değeri kaynakta yok",
+                          t["table_id"])
+        if k_key == "XLPE":
             key = "XLPE"
+        elif k_key == "RUBBER60":
+            key = "RUBBER60"
         else:
             key = "PVC_LE300" if section <= 300 else "PVC_GT300"
-        v = float(t["k"][material][key])
+        v = t["k"][material].get(key)
+        if v is None:
+            return Lookup(None, f"{t['table_id']}: {MATERIAL_TR[material]} {key} için k yok", t["table_id"])
+        v = float(v)
         return Lookup(v, f"{t['table_id']}: {MATERIAL_TR[material]}, {key} → k = {v:g}", t["table_id"])
 
     def sc_max_time(self) -> float:

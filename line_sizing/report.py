@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from line_sizing.calc import DEVICE_TR, SYSTEM_1P, SizingResult
+from line_sizing.calc import DEVICE_TR, SizingResult
 from line_sizing.tables import INSULATION_TR, MATERIAL_TR, METHOD_TR, LineTables, load_tables
 
 DISCLAIMER_TR = ("Bu hesap IEC 60364-5-52, IEC 60364-4-43 ve IEC 60228 tablolarının yayımlanmış kopyalarından "
@@ -38,11 +38,15 @@ def build_line_report(result: SizingResult, path: str | Path, tables: LineTables
              Paragraph(_esc(DISCLAIMER_TR), st["box"]),
              Paragraph("Hat bilgileri", st["h1"])]
     story.append(_kv([
-        ("Sistem", ("Tek faz (faz-nötr)" if i.system == SYSTEM_1P else "Üç faz") + f", {i.nominal_voltage():g} V"),
-        ("Yük akımı IB / cos φ", f"{i.current_a:g} A / {i.cos_phi:g}"),
+        ("Sistem", {"1F": "Tek faz (faz-nötr)", "3F": "Üç faz", "DC": "Doğru akım"}[i.system]
+                   + f", {i.nominal_voltage():g} V"),
+        ("Yük akımı IB / cos φ", f"{i.current_a:g} A" + ("" if i.system == "DC" else f" / {i.cos_phi:g}")),
+        ("Kablo tipi", result.cable.label if result.cable else "Genel (tip seçilmedi)"),
+        ("Üretici verisi", f"{i.product.label} — {i.product.source}" if i.product else "Yok (standart tablo)"),
         ("Hat uzunluğu", f"{i.length_m:g} m"),
-        ("İletken / yalıtım", f"{MATERIAL_TR[i.material]}, sınıf {i.conductor_class} / {INSULATION_TR[i.insulation]}"),
-        ("Döşeme yöntemi", METHOD_TR[i.method]),
+        ("İletken / yalıtım", f"{MATERIAL_TR[i.material]}, sınıf {i.conductor_class} / "
+                              f"{INSULATION_TR.get(i.insulation, i.insulation)}"),
+        ("Döşeme yöntemi", METHOD_TR.get(i.method, i.method) + (f", {i.cores} damarlı" if i.cores else "")),
         ("Ortam", f"toprak {i.ground_c:g} °C, {i.soil_resistivity:g} K·m/W, "
                   + ("kanal içinde" if i.buried_in_duct else "doğrudan gömülü") if i.method == "D"
                   else f"hava {i.ambient_c:g} °C"),
@@ -52,7 +56,20 @@ def build_line_report(result: SizingResult, path: str | Path, tables: LineTables
                    + (f", eğri {i.mcb_curve}" if i.device == "MCB" else "")),
         ("Kısa devre", "girilmedi" if i.ik_ka is None else f"Ik = {i.ik_ka:g} kA, t = {i.clearing_time_s:g} s"),
     ], st))
-    story += [Paragraph("Sonuç", st["h1"]), Paragraph(_esc(result.summary_tr), st["base"])]
+    story += [Paragraph("Sonuç", st["h1"]), Paragraph(_esc(result.summary_tr), st["base"]),
+              Paragraph(_esc(f"Veri güveni: {result.confidence}"), st["h2"])]
+    for a in result.assumptions:
+        story.append(Paragraph("• Varsayım: " + _esc(a), st["warn"]))
+    for e in result.suitability:
+        story.append(Paragraph("• Uygun değil: " + _esc(e), st["warn"]))
+    if result.sensitivity:
+        story.append(Paragraph("Duyarlılık (koşullar kötüleşirse)", st["h2"]))
+        story.append(_table([["Senaryo", "Durum", "Ayrıntı"]]
+                            + [[sc.name, sc.status.value, sc.detail] for sc in result.sensitivity],
+                            st, col_widths=[4.5 * cm, 2.4 * cm, 10.7 * cm]))
+        story.append(Paragraph(_esc("SINIRDA: " + (f"dayanıklı seçim {result.robust_section:g} mm²"
+                                                   if result.robust_section else "dayanıklı kesit bulunamadı")
+                                    if result.marginal else "Önerilen kesit bu kötüleşmelerde de geçiyor."), st["base"]))
     for w in result.warnings:
         story.append(Paragraph("• " + _esc(w), st["warn"]))
     rec = result.recommended

@@ -1,0 +1,57 @@
+{
+ "table_id": "CT158-F16",
+ "title_tr": "Kablo reaktansı, birim uzunluk ortalama değerleri (Ω/km = mΩ/m)",
+ "standard_ref": "Schneider Electric Cahier Technique no. 158, Fig. 16",
+ "source_name": "Schneider Electric, Cahier Technique no. 158 'Calculation of short-circuit currents'",
+ "source_url": "https://sti.eduscol.education.fr/sites/eduscol.education.fr.sti/files/ressources/techniques/3357/3357-ect158.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak belgedeki değerler aynen aktarıldı.",
+ "notes": [
+  "Ortalama değerlerdir (aralık: çok damarlı 0,06–0,10). Üretici değeri varsa o kullanılır.",
+  "Aynı değerler Legrand Power Guide'da yuvarlak olarak verilir (0,08 / 0,09 / 0,13)."
+ ],
+ "layouts": {
+  "MULTI": {
+   "x": 0.08,
+   "label_tr": "Çok damarlı kablo",
+   "range": [
+    0.06,
+    0.1
+   ]
+  },
+  "TREFOIL": {
+   "x": 0.085,
+   "label_tr": "Tek damarlılar üçgen (değen)",
+   "range": [
+    0.08,
+    0.09
+   ]
+  },
+  "FLAT_TOUCHING": {
+   "x": 0.095,
+   "label_tr": "Tek damarlılar yan yana değen",
+   "range": [
+    0.09,
+    0.1
+   ]
+  },
+  "FLAT_SPACED_2R": {
+   "x": 0.145,
+   "label_tr": "Tek damarlılar yan yana, aralık = 1 çap",
+   "range": [
+    0.14,
+    0.15
+   ]
+  },
+  "FLAT_SPACED_4R": {
+   "x": 0.19,
+   "label_tr": "Tek damarlılar yan yana, aralık = 2 çap",
+   "range": [
+    0.18,
+    0.2
+   ]
+  }
+ }
+}

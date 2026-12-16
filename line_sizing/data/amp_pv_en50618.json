@@ -1,0 +1,90 @@
+{
+ "table_id": "EN50618-A3",
+ "title_tr": "H1Z2Z2-K güneş paneli kablosu, DC — akım kapasitesi (60 °C ortam, 120 °C iletken)",
+ "standard_ref": "EN 50618 Tablo A.3 / A.4",
+ "source_name": "Eupen, Technical Data for Harmonised Cables, bölüm 4.9.1 (EN 50618'e göre)",
+ "source_url": "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak belgedeki değerler aynen aktarıldı.",
+ "notes": [
+  "Ortam 60 °C, en yüksek iletken 120 °C; 120 °C'de beklenen kullanım 20 000 saat ile sınırlıdır.",
+  "60 °C ve altı ortamda katsayı 1,00 (kaynak: 'Up to 60').",
+  "Gruplama: kaynaktaki tablo IEC B.52.17 ile aynı değerleri verir; IEC tablosu kullanılır.",
+  "Aynı değerler: Prysmian Tecsun PV H1Z2Z2-K ve EN 50618 kullanım rehberi kopyası (4–240 mm²)."
+ ],
+ "max_conductor_temp_c": 120,
+ "reference_ambient_c": 60,
+ "ground": false,
+ "methods": {
+  "PV_FREE_AIR": {
+   "2": {
+    "1.5": 30,
+    "2.5": 41,
+    "4": 55,
+    "6": 70,
+    "10": 98,
+    "16": 132,
+    "25": 176,
+    "35": 218,
+    "50": 276,
+    "70": 347,
+    "95": 416,
+    "120": 488,
+    "150": 566,
+    "185": 644,
+    "240": 775
+   }
+  },
+  "PV_SURFACE": {
+   "2": {
+    "1.5": 29,
+    "2.5": 39,
+    "4": 52,
+    "6": 67,
+    "10": 93,
+    "16": 125,
+    "25": 167,
+    "35": 207,
+    "50": 262,
+    "70": 330,
+    "95": 395,
+    "120": 464,
+    "150": 538,
+    "185": 612,
+    "240": 736
+   }
+  },
+  "PV_TOUCHING": {
+   "2": {
+    "1.5": 24,
+    "2.5": 33,
+    "4": 44,
+    "6": 57,
+    "10": 79,
+    "16": 107,
+    "25": 142,
+    "35": 176,
+    "50": 221,
+    "70": 278,
+    "95": 333,
+    "120": 390,
+    "150": 453,
+    "185": 515,
+    "240": 620
+   }
+  }
+ },
+ "temp_factors": {
+  "60": 1.0,
+  "70": 0.92,
+  "80": 0.84,
+  "90": 0.75
+ },
+ "group_methods": {
+  "PV_FREE_AIR": "E",
+  "PV_SURFACE": "C",
+  "PV_TOUCHING": "C"
+ }
+}

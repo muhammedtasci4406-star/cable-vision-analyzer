@@ -1,0 +1,27 @@
+{
+ "table_id": "EIT-YON-a3",
+ "title_tr": "Türkiye — Elektrik İç Tesisleri Yönetmeliği gerilim düşümü sınırları",
+ "standard_ref": "Elektrik İç Tesisleri Yönetmeliği (RG 4/11/1984-18565), 'a.3 Gerilim düşümü' (Değişik: RG 30/11/1995-22479)",
+ "source_name": "Yönetmelik metni (MEB kopyası) ve 22479 sayılı değişiklik (Lexpera)",
+ "source_url": "https://burhaniye.meb.gov.tr/meb_iys_dosyalar/2016_11/21040547_13_elektrik_ic_tesisleri_yonetmeligi.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "İkincil kopyalardan okundu; mevzuat.gov.tr'deki yürürlükteki metinle karşılaştırılmadı.",
+ "notes": [
+  "Değişiklik metni: https://www.lexpera.com.tr/resmi-gazete/metin/elektrik-ic-tesisleri-yonetmeliginin-bazi-maddelerinin-degistirilmesine-dair-yonetmelik-22479/1",
+  "Sürekli en büyük işletme akımı ve işletme gerilimine göre yüzde.",
+  "%1,5 ve %3 yapı bağlantı kutusu ile tüketici arasıdır: 'önceki gerilim düşümü' alanına bağlantı kutusundan bu panoya kadar olan düşüm girilir.",
+  "%5 yapıyı besleyen transformatörün çıkışı ile yapı bağlantı kutusu arasıdır."
+ ],
+ "limits_pct": {
+  "TR_LIGHTING_SOCKET": 1.5,
+  "TR_MOTOR": 3.0,
+  "TR_TRAFO_TO_BUILDING": 5.0
+ },
+ "labels_tr": {
+  "TR_LIGHTING_SOCKET": "TR yönetmelik: bağlantı kutusu → aydınlatma/priz (%1,5)",
+  "TR_MOTOR": "TR yönetmelik: bağlantı kutusu → motor (%3)",
+  "TR_TRAFO_TO_BUILDING": "TR yönetmelik: trafo çıkışı → yapı bağlantı kutusu (%5)"
+ }
+}

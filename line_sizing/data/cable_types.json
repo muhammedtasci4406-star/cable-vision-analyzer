@@ -1,0 +1,629 @@
+{
+ "table_id": "KABLO-TIPLERI",
+ "title_tr": "Kablo tipi kataloğu (hat hesabı)",
+ "standard_ref": "TS/VDE ve HD/EN harmonize kod sistemleri; tablolar ilgili dosyalarda",
+ "source_name": "HES Kablo Enerji Kabloları Teknik Bilgiler; Eupen Technical Data for Harmonised Cables; üretici sayfaları",
+ "source_url": "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Kod eşleşmeleri ve döşeme kısıtları üretici belgelerinden; tip bazında üretici veri sayfası önceliklidir.",
+ "notes": [
+  "Orta gerilim (6–36 kV) kabloları bu sürümde kapsam dışıdır.",
+  "Veri, kumanda ve yangın alarm kabloları (CAT, RG, LIYY, LIYCY, JY(St)Y) hat hesabına girmez."
+ ],
+ "types": [
+  {
+   "id": "NYY",
+   "codes": [
+    "NYY",
+    "YVV",
+    "NYY-J",
+    "NYY-O"
+   ],
+   "name_tr": "Bakır, PVC yalıtımlı ve kılıflı 0,6/1 kV güç kablosu",
+   "family": "AG_GUC",
+   "material": "CU",
+   "insulation": "PVC",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "PVC",
+   "default_layout": "MULTI",
+   "notes": [],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "NAYY",
+   "codes": [
+    "NAYY",
+    "YAVV"
+   ],
+   "name_tr": "Alüminyum, PVC yalıtımlı ve kılıflı 0,6/1 kV güç kablosu",
+   "family": "AG_GUC",
+   "material": "AL",
+   "insulation": "PVC",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "PVC",
+   "default_layout": "MULTI",
+   "notes": [
+    "Alüminyum direnç tablosu 10 mm²'den başlar."
+   ],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "NYCY",
+   "codes": [
+    "NYCY",
+    "YVCV",
+    "NYCWY"
+   ],
+   "name_tr": "Bakır, PVC, konsantrik iletkenli 0,6/1 kV güç kablosu",
+   "family": "AG_GUC",
+   "material": "CU",
+   "insulation": "PVC",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "PVC",
+   "default_layout": "MULTI",
+   "notes": [
+    "Konsantrik iletkenin direnci ve reaktansı yapıya bağlıdır; mümkünse üretici verisi girin."
+   ],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "NYRY",
+   "codes": [
+    "NYRY",
+    "YVZ2V",
+    "NYFGbY",
+    "YVZ3V"
+   ],
+   "name_tr": "Bakır, PVC, çelik tel / bant zırhlı 0,6/1 kV güç kablosu",
+   "family": "AG_GUC",
+   "material": "CU",
+   "insulation": "PVC",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "PVC",
+   "default_layout": "MULTI",
+   "notes": [
+    "Zırh kayıpları modellenmez; çok damarlı (üç fazın aynı kılıfta olduğu) kablo için geçerlidir. Tek damarlı zırhlı kablolar AC'de kullanılmamalıdır."
+   ],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "N2XY",
+   "codes": [
+    "N2XY",
+    "YXV"
+   ],
+   "name_tr": "Bakır, XLPE yalıtımlı, PVC kılıflı 0,6/1 kV güç kablosu",
+   "family": "AG_GUC",
+   "material": "CU",
+   "insulation": "XLPE",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "XLPE",
+   "default_layout": "MULTI",
+   "notes": [],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "NA2XY",
+   "codes": [
+    "NA2XY"
+   ],
+   "name_tr": "Alüminyum, XLPE yalıtımlı, PVC kılıflı 0,6/1 kV güç kablosu",
+   "family": "AG_GUC",
+   "material": "AL",
+   "insulation": "XLPE",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "XLPE",
+   "default_layout": "MULTI",
+   "notes": [],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "N2XH",
+   "codes": [
+    "N2XH",
+    "N2XH-J",
+    "N2XH-O"
+   ],
+   "name_tr": "Bakır, XLPE, halojensiz kılıflı 0,6/1 kV kablo",
+   "family": "AG_GUC",
+   "material": "CU",
+   "insulation": "XLPE",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {
+    "D": {
+     "reason_tr": "Üretici: toprağa doğrudan gömülmeye uygun değil (kanal içinde de bu programda kabul edilmez).",
+     "source": "https://www.cable-world.co.uk/n2xh-3/"
+    }
+   },
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "XLPE",
+   "default_layout": "MULTI",
+   "notes": [],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf",
+    "https://www.cable-world.co.uk/n2xh-3/"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "N2XH_FE180",
+   "codes": [
+    "N2XH FE180",
+    "N2XH FE180/E30",
+    "N2XH FE180/E90"
+   ],
+   "name_tr": "Bakır, XLPE, halojensiz, yangına dayanıklı 0,6/1 kV kablo",
+   "family": "AG_GUC",
+   "material": "CU",
+   "insulation": "XLPE",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {
+    "D": {
+     "reason_tr": "Üretici: toprağa doğrudan gömülmeye uygun değil (kanal içinde de bu programda kabul edilmez).",
+     "source": "https://www.cable-world.co.uk/n2xh-3/"
+    }
+   },
+   "ac_dc": "AC",
+   "rated_voltage": "0,6/1 kV",
+   "k_sc": "XLPE",
+   "default_layout": "MULTI",
+   "notes": [
+    "Normal çalışma XLPE gibi hesaplanır. Yangın sırasında devrenin çalışması (E30/E90) kablo + taşıyıcı sistem testine bağlıdır; bu program doğrulamaz."
+   ],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf",
+    "https://www.cable-world.co.uk/n2xh-3/"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "NYM",
+   "codes": [
+    "NYM",
+    "NVV",
+    "NYM-J",
+    "NYM-O"
+   ],
+   "name_tr": "Bakır, PVC yalıtımlı ve kılıflı tesisat kablosu 300/500 V",
+   "family": "TESISAT",
+   "material": "CU",
+   "insulation": "PVC",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "IEC",
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F",
+    "D"
+   ],
+   "forbidden_methods": {
+    "D": {
+     "reason_tr": "Üretici: toprağa doğrudan gömülmeye uygun değil (kanal içinde de bu programda kabul edilmez).",
+     "source": "https://www.edlersystems.com/en_GB/produkte/pvc-energieleitungen/pvc-mantelleitung/p/nym/"
+    }
+   },
+   "ac_dc": "AC",
+   "rated_voltage": "300/500 V",
+   "k_sc": "PVC",
+   "default_layout": "MULTI",
+   "notes": [],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf",
+    "https://www.edlersystems.com/en_GB/produkte/pvc-energieleitungen/pvc-mantelleitung/p/nym/"
+   ],
+   "uo_v": 300.0,
+   "u_v": 500.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2
+   ]
+  },
+  {
+   "id": "H07V",
+   "codes": [
+    "NYA",
+    "H07V-U",
+    "H07V-R",
+    "NYAF",
+    "H07V-K",
+    "H07Z1-K"
+   ],
+   "name_tr": "Tek damarlı, kılıfsız PVC iletken 450/750 V (boru/kanal içinde)",
+   "family": "TESISAT",
+   "material": "CU",
+   "insulation": "PVC",
+   "conductor_class": 2,
+   "tinned": false,
+   "ampacity_model": "H07V_70",
+   "methods": [
+    "A1",
+    "B1"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "450/750 V",
+   "k_sc": "PVC",
+   "default_layout": "TREFOIL",
+   "notes": [
+    "Kaynak tabloda yalnız A1 ve B1 (boru/kanal içinde) vardır. Esnek (H07V-K, NYAF) için iletken sınıfı 5 seçilir.",
+    "H07Z1-K halojensiz eşdeğeridir (aynı tablo)."
+   ],
+   "sources": [
+    "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf"
+   ],
+   "uo_v": 450.0,
+   "u_v": 750.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2,
+    5
+   ]
+  },
+  {
+   "id": "H07V2",
+   "codes": [
+    "H07V2-U",
+    "H07V2-R",
+    "H07V2-K"
+   ],
+   "name_tr": "Tek damarlı, ısıya dayanıklı PVC iletken 90 °C (boru/kanal içinde)",
+   "family": "TESISAT",
+   "material": "CU",
+   "insulation": "PVC90",
+   "conductor_class": 5,
+   "tinned": false,
+   "ampacity_model": "H07V2_90",
+   "methods": [
+    "A1",
+    "B1"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "450/750 V",
+   "k_sc": null,
+   "default_layout": "TREFOIL",
+   "notes": [
+    "90 °C PVC için kısa devre k değeri kaynaklarda bulunamadı: ısıl dayanım kontrolü VERİ YOK verir."
+   ],
+   "sources": [
+    "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf"
+   ],
+   "uo_v": 450.0,
+   "u_v": 750.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    2,
+    5
+   ]
+  },
+  {
+   "id": "H05VV_F",
+   "codes": [
+    "H05VV-F",
+    "TTR"
+   ],
+   "name_tr": "Bakır esnek, PVC yalıtımlı kordon (cihaz bağlantısı)",
+   "family": "ESNEK",
+   "material": "CU",
+   "insulation": "PVC",
+   "conductor_class": 5,
+   "tinned": false,
+   "ampacity_model": null,
+   "methods": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C",
+    "E",
+    "F"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "300/500 V",
+   "k_sc": "PVC",
+   "default_layout": "MULTI",
+   "notes": [
+    "Bu tip için kaynaklı akım tablosu henüz eklenmedi: üretici veri sayfası içe aktarılmadan sonuç verilmez."
+   ],
+   "sources": [
+    "https://www.hes.com.tr/assets/doc/Enerji_Kablolari_Teknik_Bilgiler_Guncel.pdf"
+   ],
+   "uo_v": 300.0,
+   "u_v": 500.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    5
+   ]
+  },
+  {
+   "id": "H05RN_F",
+   "codes": [
+    "H05RR-F",
+    "H05RN-F",
+    "H05BQ-F"
+   ],
+   "name_tr": "Bakır esnek, kauçuk yalıtımlı hafif/olağan kordon 60 °C",
+   "family": "ESNEK",
+   "material": "CU",
+   "insulation": "RUBBER60",
+   "conductor_class": 5,
+   "tinned": false,
+   "ampacity_model": "CORD60",
+   "methods": [
+    "CORD"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "300/500 V",
+   "k_sc": "RUBBER60",
+   "default_layout": "MULTI",
+   "notes": [
+    "Kaynak tabloda döşeme yöntemi ve sıcaklık düzeltmesi yok: yalnız ≤ 30 °C ortam ve tek kablo için sonuç verilir."
+   ],
+   "sources": [
+    "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf"
+   ],
+   "uo_v": 300.0,
+   "u_v": 500.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    5
+   ]
+  },
+  {
+   "id": "H07RN_F",
+   "codes": [
+    "H07RN-F",
+    "H07RN8-F"
+   ],
+   "name_tr": "Bakır esnek, kauçuk yalıtımlı ağır hizmet kablosu 450/750 V, 60 °C",
+   "family": "ESNEK",
+   "material": "CU",
+   "insulation": "RUBBER60",
+   "conductor_class": 5,
+   "tinned": false,
+   "ampacity_model": "RUBBER60",
+   "methods": [
+    "E",
+    "F"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "AC",
+   "rated_voltage": "450/750 V",
+   "k_sc": "RUBBER60",
+   "default_layout": "MULTI",
+   "notes": [
+    "90 °C'lik özel sürümler (ör. bazı EPR yalıtımlılar) farklı tablo ister; onlar için üretici verisi girin.",
+    "Makaraya sarılı kullanımda ek azaltma katsayısı gerekir (VDE 0298-4); bu program hesaplamaz."
+   ],
+   "sources": [
+    "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf"
+   ],
+   "uo_v": 450.0,
+   "u_v": 750.0,
+   "u_dc_v": null,
+   "conductor_classes": [
+    5
+   ]
+  },
+  {
+   "id": "H1Z2Z2_K",
+   "codes": [
+    "H1Z2Z2-K",
+    "PV1-F"
+   ],
+   "name_tr": "Güneş paneli DC kablosu, kalaylı bakır esnek, 1,5 kV DC",
+   "family": "SOLAR",
+   "material": "CU",
+   "insulation": "PV120",
+   "conductor_class": 5,
+   "tinned": true,
+   "ampacity_model": "PV",
+   "methods": [
+    "PV_FREE_AIR",
+    "PV_SURFACE",
+    "PV_TOUCHING"
+   ],
+   "forbidden_methods": {},
+   "ac_dc": "DC",
+   "rated_voltage": "1/1 kV AC, 1,5/1,5 kV DC",
+   "k_sc": null,
+   "default_layout": "MULTI",
+   "notes": [
+    "Akım tablosu 60 °C ortam ve 120 °C iletken içindir.",
+    "Kısa devre k değeri kaynakta yok: ısıl dayanım kontrolü VERİ YOK verir.",
+    "PV1-F eski bir ulusal tiptir; EN 50618 tablosu yalnız H1Z2Z2-K için verilmiştir, PV1-F için üretici verisi tercih edin."
+   ],
+   "sources": [
+    "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf"
+   ],
+   "uo_v": 600.0,
+   "u_v": 1000.0,
+   "u_dc_v": 1500.0,
+   "conductor_classes": [
+    5
+   ]
+  }
+ ]
+}

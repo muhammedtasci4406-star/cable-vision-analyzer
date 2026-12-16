@@ -92,6 +92,14 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.27 (Hat hesabında kablo tipleri)
+
+Hat hesabında kablo tipi seçilebilir (NYY/YVV, N2XY, N2XH, NYM, NYA/NYAF, H07RN-F, H1Z2Z2-K solar DC ve
+diğerleri, 15 tip). Uygun olmayan kullanım (ör. NYM toprağa) reddedilir. Üretici veri sayfası CSV/Excel ile
+içe aktarılabilir ve standart tablonun önüne geçer. Her sonuçta veri güveni (ÜRETİCİ VERİSİ / STANDART TABLO /
+VARSAYIMLI / VERİ YOK) ve duyarlılık (SINIRDA) gösterilir. Türkiye yönetmeliği gerilim düşümü sınırları
+(%1,5 / %3 / %5) hazır seçenektir. Ayrıntı: `docs/V027_KABLO_TIPLERI.md`.
+
 ### v0.26 (Hat hesabı)
 
 **Ölçüm → Hat hesabı…** ayrı pencerede 6 sekme açar: hat bilgileri, kesit seçimi, gerilim düşümü, akım

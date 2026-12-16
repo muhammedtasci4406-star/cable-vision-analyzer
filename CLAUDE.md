@@ -262,3 +262,14 @@
 - Sapmalar: A1 PVC 2/3 sütunları değiştirildi; B.52.18 16 devre/0,5 m (0,38) çıkarıldı. Resmi IEC metni ile
   karşılaştırılmadı. cva.spec line_sizing/data'yı içerir; self_test "Hat hesabı tabloları" adımı.
 - Testler: tests/unit/test_v26_line_sizing.py, tests/integration/test_v26_line_sizing_ui.py.
+
+## v0.27 (16.12.2026): Hat hesabında kablo tipleri
+- `line_sizing/cable_types.py` (data/cable_types.json, 15 tip; find_type eski/yeni kod; suitability_errors
+  engelleyici), `line_sizing/manufacturer.py` (CSV/XLSX içe aktarma, kaynak zorunlu, hepsi-ya-da-hiçbiri;
+  ManufacturerStore results/hat_uretici_verisi.json, bozuk dosyanın üzerine yazmaz).
+- Tipe özel tablolar `amp_*.json` (TAB_MODELS); düzeltme: kendi sıcaklık tablosu + IEC B.52.17 (group_methods
+  eşlemesi). IEC ve tipe özel tablo/katsayı ASLA çaprazlanmaz; üretici akımı yalnız referans koşulları aynıysa.
+- LineInput: cable_type, cores, layout, product; system "DC"; conductor_class None = tip varsayılanı.
+  resolve_input tipi uygular. SizingResult: cable, suitability, confidence, assumptions, sensitivity, marginal,
+  robust_section. Reaktans önceliği kullanıcı > üretici > CT158 dizilim (F → TREFOIL).
+- Testler: tests/unit/test_v27_cable_types.py, tests/integration/test_v27_line_sizing_types_ui.py.

@@ -1,0 +1,44 @@
+{
+ "table_id": "EUPEN-4.5.1",
+ "title_tr": "H05RR-F / H05RN-F / H05BQ-F esnek, 60 °C — akım kapasitesi",
+ "standard_ref": "EN 50565-1 (kaynakta EN 50656-1 yazıyor)",
+ "source_name": "Eupen, Technical Data for Harmonised Cables, bölüm 4.5.1",
+ "source_url": "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak belgedeki değerler aynen aktarıldı.",
+ "notes": [
+  "Kaynakta döşeme yöntemi ve ortam düzeltmesi verilmemiştir: yalnız 30 °C ve altı, tek kablo için kullanılır.",
+  "Kaynak başlığında 'EN 50656-1' yazıyor; içindekiler ve bölüm 4.1 EN 50565-1'e atıf yapar (muhtemel yazım hatası)."
+ ],
+ "max_conductor_temp_c": 60,
+ "reference_ambient_c": 30,
+ "ground": false,
+ "methods": {
+  "CORD": {
+   "2": {
+    "0.5": 3,
+    "0.75": 6,
+    "1": 10,
+    "1.5": 16,
+    "2.5": 25,
+    "4": 32,
+    "6": 40,
+    "10": 63
+   },
+   "3": {
+    "0.5": 3,
+    "0.75": 6,
+    "1": 10,
+    "1.5": 16,
+    "2.5": 20,
+    "4": 25
+   }
+  }
+ },
+ "temp_factors": {
+  "30": 1.0
+ },
+ "group_methods": {}
+}

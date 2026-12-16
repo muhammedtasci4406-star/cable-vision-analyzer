@@ -9,18 +9,21 @@
  "status": "KAYNAKTAN_AKTARILDI",
  "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
  "notes": [
-  "I2t = k2 S2, 5 saniyeye kadar geçerli (adyabatik)."
+  "I2t = k2 S2, 5 saniyeye kadar geçerli (adyabatik).",
+  "Kauçuk 60 °C: başlangıç 60 °C, son 200 °C; Cu 141, Al 93 (aynı sayfa, Fig. G52)."
  ],
  "k": {
   "CU": {
    "PVC_LE300": 115,
    "PVC_GT300": 103,
-   "XLPE": 143
+   "XLPE": 143,
+   "RUBBER60": 141
   },
   "AL": {
    "PVC_LE300": 76,
    "PVC_GT300": 68,
-   "XLPE": 94
+   "XLPE": 94,
+   "RUBBER60": 93
   }
  },
  "max_time_s": 5.0

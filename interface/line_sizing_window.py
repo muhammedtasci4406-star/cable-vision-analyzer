@@ -1,5 +1,5 @@
-"""Hat hesabı penceresi (v0.26): ayrı sekmelerde girdi, kesit seçimi, gerilim düşümü, akım kapasitesi,
-koruma/kısa devre ve kaynak tabloları. Hesap ``line_sizing`` paketinde (Qt'siz); burada yalnız arayüz var.
+"""Hat hesabı penceresi (v0.26, v0.27 kablo tipi kataloğu ve üretici verisi): ayrı sekmelerde girdi, kesit seçimi,
+gerilim düşümü, akım kapasitesi, koruma/kısa devre ve kaynak tabloları. Hesap ``line_sizing`` paketinde (Qt'siz); burada yalnız arayüz var.
 Hesap birkaç milisaniye sürdüğü için GUI iş parçacığında çalışır."""
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from line_sizing.calc import (
     DEVICES,
     SYSTEM_1P,
     SYSTEM_3P,
+    SYSTEM_DC,
     TEMP_ESTIMATED,
     TEMP_MAX,
     CheckStatus,
@@ -51,7 +52,9 @@ from line_sizing.calc import (
     size_line,
     vdrop_profile,
 )
-from line_sizing.tables import INSULATION_TR, MATERIAL_TR, METHOD_D, METHOD_TR, METHODS, load_tables
+from line_sizing.cable_types import cable_types
+from line_sizing.manufacturer import ManufacturerDataError, ManufacturerStore, read_file, template_csv
+from line_sizing.tables import INSULATION_TR, INSULATIONS, MATERIAL_TR, METHOD_D, METHOD_TR, METHODS, load_tables
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +63,7 @@ STATUS_COLOR = {CheckStatus.PASS: "#2e7d32", CheckStatus.FAIL: "#c62828",
 CHECK_COLUMNS = ("Akım kapasitesi", "Gerilim düşümü", "Aşırı yük koruması", "Kısa devre ısıl dayanımı",
                  "Hat sonu kısa devrede açma")
 CUSTOM_LIMIT = "OZEL"
+CONF_COLOR = {"ÜRETİCİ VERİSİ": "#2e7d32", "STANDART TABLO": "#1f5fa8", "VARSAYIMLI": "#8a6d00", "VERİ YOK": "#c62828"}
 
 
 def _dspin(lo, hi, val, dec=2, suffix="", step=1.0):
@@ -95,11 +99,17 @@ class LineSizingWindow(QMainWindow):
 
     calculated = pyqtSignal(object)      # SizingResult
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, results_dir=None):
         super().__init__(parent)
-        self.setWindowTitle("Hat Hesabı — kablo kesiti seçimi (IEC 60364-5-52)")
+        self.setWindowTitle("Hat Hesabı — kablo kesiti seçimi (IEC 60364-5-52, kablo tipi ve üretici verisi)")
         self.resize(1100, 760)
         self.tables = load_tables()
+        self.types = cable_types(self.tables)
+        if results_dir is None:
+            from config import DATA_ROOT
+
+            results_dir = DATA_ROOT / "results"
+        self.store = ManufacturerStore(results_dir)
         self.result: SizingResult | None = None
         self.selected = None          # SectionEvaluation
         self.tabs = QTabWidget()
@@ -110,7 +120,7 @@ class LineSizingWindow(QMainWindow):
         self.tabs.addTab(self._build_protection_tab(), "5. Koruma ve Kısa Devre")
         self.tabs.addTab(self._build_sources_tab(), "6. Kaynak Tablolar")
         self.setCentralWidget(self.tabs)
-        self._on_method_changed()
+        self._on_type_changed()
         self._on_system_changed()
         self._on_device_changed()
         self._on_limit_preset()
@@ -126,8 +136,9 @@ class LineSizingWindow(QMainWindow):
         self.system_combo = QComboBox()
         self.system_combo.addItem("Tek faz (faz + nötr)", SYSTEM_1P)
         self.system_combo.addItem("Üç faz (dengeli)", SYSTEM_3P)
+        self.system_combo.addItem("Doğru akım (DC, ör. güneş paneli dizisi)", SYSTEM_DC)
         self.system_combo.currentIndexChanged.connect(self._on_system_changed)
-        self.voltage_spin = _dspin(1, 1000, 230, 0, "V")
+        self.voltage_spin = _dspin(1, 1500, 230, 0, "V")
         self.voltage_hint = QLabel()
         self.voltage_hint.setProperty("role", "hint")
         self.length_spin = _dspin(0.1, 100000, 50, 1, "m")
@@ -146,20 +157,38 @@ class LineSizingWindow(QMainWindow):
 
         g_cable = QGroupBox("Kablo ve döşeme")
         f2 = QFormLayout(g_cable)
+        self.type_combo = QComboBox()
+        self.type_combo.addItem("Genel (yalnız malzeme + yalıtım; IEC 60364-5-52 tabloları)", None)
+        for tid, ct in self.types.items():
+            self.type_combo.addItem(ct.label, tid)
+        self.type_combo.currentIndexChanged.connect(self._on_type_changed)
+        self.type_info = QLabel()
+        self.type_info.setWordWrap(True)
+        self.type_info.setProperty("role", "hint")
+        self.product_combo = QComboBox()
+        self.product_combo.currentIndexChanged.connect(self._on_product_changed)
+        self.import_button = QPushButton("Üretici verisi içe aktar (CSV/Excel)…")
+        self.import_button.clicked.connect(self.on_import_manufacturer)
+        self.template_button = QPushButton("Boş şablon kaydet…")
+        self.template_button.clicked.connect(self.on_save_template)
+        prow = QHBoxLayout()
+        prow.addWidget(self.import_button)
+        prow.addWidget(self.template_button)
+        prow.addStretch(1)
+        self.cores_spin = QSpinBox()
+        self.cores_spin.setRange(0, 61)
+        self.cores_spin.setSpecialValueText("belirtilmedi")
+        self.layout_combo = QComboBox()
+        self.layout_combo.addItem("Otomatik (tipe ve yönteme göre)", None)
+        for k, (lab, x) in self.tables.reactance_layouts().items():
+            self.layout_combo.addItem(f"{lab} (X ≈ {x:g} Ω/km)", k)
         self.material_combo = QComboBox()
         for k, t in MATERIAL_TR.items():
             self.material_combo.addItem(t, k)
         self.material_combo.currentIndexChanged.connect(self._on_material_changed)
         self.insulation_combo = QComboBox()
-        for k, t in INSULATION_TR.items():
-            self.insulation_combo.addItem(t, k)
         self.class_combo = QComboBox()
-        self.class_combo.addItem("Sınıf 2 (çok telli / som)", 2)
-        self.class_combo.addItem("Sınıf 5 (esnek, yalnız bakır)", 5)
         self.method_combo = QComboBox()
-        for m in METHODS:
-            self.method_combo.addItem(METHOD_TR[m], m)
-        self.method_combo.setCurrentIndex(METHODS.index("C"))
         self.method_combo.currentIndexChanged.connect(self._on_method_changed)
         self.ambient_spin = _dspin(-10, 80, 30, 0, "°C")
         self.ground_spin = _dspin(-10, 80, 20, 0, "°C")
@@ -174,6 +203,12 @@ class LineSizingWindow(QMainWindow):
         self.circuits_spin = QSpinBox()
         self.circuits_spin.setRange(1, 50)
         self.harm_spin = _dspin(0, 100, 0, 0, "%")
+        f2.addRow("Kablo tipi:", self.type_combo)
+        f2.addRow("", self.type_info)
+        f2.addRow("Üretici verisi:", self.product_combo)
+        f2.addRow("", prow)
+        f2.addRow("Damar sayısı (çok damarlı):", self.cores_spin)
+        f2.addRow("Dizilim (reaktans için):", self.layout_combo)
         f2.addRow("İletken:", self.material_combo)
         f2.addRow("Yalıtım:", self.insulation_combo)
         f2.addRow("İletken sınıfı (IEC 60228):", self.class_combo)
@@ -192,20 +227,26 @@ class LineSizingWindow(QMainWindow):
         g_vd = QGroupBox("Gerilim düşümü")
         f3 = QFormLayout(g_vd)
         self.limit_combo = QComboBox()
+        for k, (lab, val) in self.tables.vdrop_presets_tr().items():
+            self.limit_combo.addItem(lab, (k, val))
         for k, (lab, val) in self.tables.vdrop_presets().items():
             self.limit_combo.addItem(f"{lab} — IEC 60364-5-52 G.52.1", (k, val))
         self.limit_combo.addItem("Özel sınır (ör. yönetmelikteki değer)", (CUSTOM_LIMIT, None))
         self.limit_combo.currentIndexChanged.connect(self._on_limit_preset)
         self.limit_spin = _dspin(0.1, 20, 3, 2, "%", 0.5)
         self.upstream_spin = _dspin(0, 19, 0, 2, "%", 0.5)
+        self.limit_hint = QLabel()
+        self.limit_hint.setWordWrap(True)
+        self.limit_hint.setProperty("role", "hint")
         self.reactance_edit = QLineEdit()
-        self.reactance_edit.setPlaceholderText(f"boş = {self.tables.default_reactance():g} Ω/km (kaynak varsayılanı)")
+        self.reactance_edit.setPlaceholderText("boş = üretici değeri, yoksa dizilime göre tipik değer")
         self.temp_combo = QComboBox()
         self.temp_combo.addItem("İletken en yüksek çalışma sıcaklığında (ihtiyatlı)", TEMP_MAX)
         self.temp_combo.addItem("Yüke göre tahmini iletken sıcaklığı", TEMP_ESTIMATED)
         f3.addRow("Sınır:", self.limit_combo)
         f3.addRow("Sınır değeri:", self.limit_spin)
         f3.addRow("Önceki (panoya kadar) düşüm:", self.upstream_spin)
+        f3.addRow("", self.limit_hint)
         f3.addRow("Reaktans X (Ω/km):", self.reactance_edit)
         f3.addRow("Direnç sıcaklığı:", self.temp_combo)
 
@@ -262,6 +303,10 @@ class LineSizingWindow(QMainWindow):
         self.warn_label = QLabel()
         self.warn_label.setWordWrap(True)
         self.warn_label.setStyleSheet("color:#8a4b00")
+        self.conf_label = QLabel()
+        self.conf_label.setWordWrap(True)
+        self.sens_label = QLabel()
+        self.sens_label.setWordWrap(True)
         self.sel_table = QTableWidget(0, 6 + len(CHECK_COLUMNS))
         self.sel_table.setHorizontalHeaderLabels(["Kesit (mm²)", "Karar", "I'z (A)", "ΔU (%)", "Toplam ΔU (%)",
                                                   "Kayıp (W)"] + list(CHECK_COLUMNS))
@@ -277,6 +322,8 @@ class LineSizingWindow(QMainWindow):
         self.copy_button.setEnabled(False)
         self.copy_button.clicked.connect(self._copy_summary)
         v.addWidget(self.summary_label)
+        v.addWidget(self.conf_label)
+        v.addWidget(self.sens_label)
         v.addWidget(self.warn_label)
         v.addWidget(QLabel("Satıra tıklayınca diğer sekmeler o kesitin ayrıntısını gösterir. Kalın satır önerilen kesittir."))
         v.addWidget(self.sel_table, 1)
@@ -365,13 +412,134 @@ class LineSizingWindow(QMainWindow):
         return w
 
     # ----------------------------------------------------------- olaylar
+    @property
+    def cable(self):
+        tid = self.type_combo.currentData()
+        return self.types.get(tid) if tid else None
+
+    def _set_combo(self, combo: QComboBox, items: list[tuple[str, object]], keep=None) -> None:
+        prev = combo.currentData() if keep is None else keep
+        combo.blockSignals(True)
+        combo.clear()
+        for lab, data in items:
+            combo.addItem(lab, data)
+        i = combo.findData(prev)
+        combo.setCurrentIndex(i if i >= 0 else 0)
+        combo.blockSignals(False)
+
+    def _on_type_changed(self) -> None:
+        ct = self.cable
+        cls_tr = {2: "Sınıf 2 (çok telli / som)", 5: "Sınıf 5 (esnek)"}
+        if ct is None:
+            self._set_combo(self.insulation_combo, [(INSULATION_TR[k], k) for k in INSULATIONS])
+            self._set_combo(self.class_combo, [(cls_tr[2], 2), (cls_tr[5] + ", yalnız bakır", 5)])
+            self._set_combo(self.method_combo, [(METHOD_TR[m], m) for m in METHODS],
+                            keep=self.method_combo.currentData() or "C")
+            for wdg in (self.material_combo, self.insulation_combo):
+                wdg.setEnabled(True)
+            self._on_material_changed()
+            self.type_info.setText("Kablo tipi seçilmedi: yalnız PVC/XLPE için IEC tabloları kullanılır. Daha kesin "
+                                   "sonuç için kablo tipini ve varsa üretici verisini seçin.")
+        else:
+            self.material_combo.setCurrentIndex(self.material_combo.findData(ct.material))
+            self._set_combo(self.insulation_combo, [(INSULATION_TR[ct.insulation], ct.insulation)])
+            self._set_combo(self.class_combo, [(cls_tr[c], c) for c in ct.conductor_classes],
+                            keep=ct.conductor_class)
+            items = []
+            for m in ct.methods:
+                lab = METHOD_TR.get(m, m)
+                if m in ct.forbidden_methods:
+                    lab += " — UYGUN DEĞİL"
+                items.append((lab, m))
+            self._set_combo(self.method_combo, items or [("Kaynaklı yöntem yok", "C")])
+            self.material_combo.setEnabled(False)
+            self.insulation_combo.setEnabled(False)
+            self.class_combo.setEnabled(len(ct.conductor_classes) > 1)
+            model = ("tablo yok — üretici verisi gerekli" if ct.ampacity_model is None else
+                     "IEC 60364-5-52" if ct.ampacity_model == "IEC" else
+                     self.tables.tab(ct.ampacity_model)["standard_ref"])
+            temp = self.tables.max_conductor_temp(ct.insulation, ct.ampacity_model) if ct.ampacity_model else None
+            info = [f"Anma gerilimi {ct.rated_voltage}; {'DC' if ct.is_dc else 'AC'}; akım tablosu: {model}"
+                    + (f"; en yüksek iletken sıcaklığı {temp:g} °C" if temp else "")]
+            info += list(ct.notes)
+            self.type_info.setText("\n".join(info))
+            want = SYSTEM_DC if ct.is_dc else (self.system_combo.currentData() if self.system_combo.currentData() != SYSTEM_DC
+                                               else SYSTEM_3P)
+            if self.system_combo.currentData() != want:
+                self.system_combo.setCurrentIndex(self.system_combo.findData(want))
+        self._fill_products()
+        self._on_method_changed()
+
+    def _fill_products(self) -> None:
+        ct = self.cable
+        items = [("Yok — standart tablo kullanılır", None)]
+        if ct is not None:
+            items += [(p.label, p.key) for p in self.store.for_type(ct.id)]
+        self._set_combo(self.product_combo, items)
+        self.product_combo.setEnabled(ct is not None)
+
+    def _on_product_changed(self) -> None:
+        key = self.product_combo.currentData()
+        p = self.store.products.get(key) if key else None
+        if p is not None:
+            self.product_combo.setToolTip(f"Kaynak: {p.source} {p.doc_date}".strip())
+
+    @property
+    def product(self):
+        key = self.product_combo.currentData()
+        return self.store.products.get(key) if key else None
+
+    def on_import_manufacturer(self, path: str | None = None) -> int:
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Üretici veri sayfası", "",
+                                                  "Tablo (*.csv *.xlsx *.xlsm);;Tümü (*)")
+            if not path:
+                return 0
+        try:
+            prods = read_file(path, self.tables)
+            self.store.add(prods)
+        except (ManufacturerDataError, OSError) as exc:
+            self.input_status.setText(f"<span style='color:#c62828'>Üretici verisi alınmadı: {exc}</span>")
+            return 0
+        except Exception as exc:  # beklenmeyen dosya biçimi pencereyi düşürmesin
+            log.exception("Üretici verisi içe aktarma hatası")
+            self.input_status.setText(f"<span style='color:#c62828'>Üretici verisi okunamadı: {exc}</span>")
+            return 0
+        self._fill_products()
+        ct = self.cable
+        names = ", ".join(p.label for p in prods)
+        self.input_status.setText(f"{len(prods)} ürün içe aktarıldı: {names}"
+                                  + ("" if ct and any(p.cable_type == ct.id for p in prods)
+                                     else ". Ürünü görmek için ilgili kablo tipini seçin."))
+        return len(prods)
+
+    def on_save_template(self, path: str | None = None):
+        if not path:
+            path, _ = QFileDialog.getSaveFileName(self, "Üretici verisi şablonu", "uretici_verisi_sablon.csv", "CSV (*.csv)")
+            if not path:
+                return None
+        from pathlib import Path
+
+        Path(path).write_text(template_csv(), encoding="utf-8-sig")
+        return path
+
     def _on_system_changed(self) -> None:
-        three = self.system_combo.currentData() == SYSTEM_3P
-        self.voltage_spin.setValue(400 if three else 230)
-        self.voltage_hint.setText("Fazlar arası gerilim (Un)" if three else "Faz-nötr gerilimi (Vn)")
+        sysd = self.system_combo.currentData()
+        three = sysd == SYSTEM_3P
+        dc = sysd == SYSTEM_DC
+        self.voltage_spin.setValue(800 if dc else 400 if three else 230)
+        self.voltage_hint.setText("DC gerilim (ör. dizi gerilimi)" if dc else
+                                  "Fazlar arası gerilim (Un)" if three else "Faz-nötr gerilimi (Vn)")
         self.neutral_check.setEnabled(three)
+        self.cos_spin.setEnabled(not dc)
+        self.harm_spin.setEnabled(not dc)
+        self.device_combo.setEnabled(not dc)
+        if dc:
+            self.device_combo.setCurrentIndex(self.device_combo.findData("YOK"))
 
     def _on_material_changed(self) -> None:
+        if self.cable is not None:
+            return
         al = self.material_combo.currentData() == "AL"
         if al:
             self.class_combo.setCurrentIndex(0)
@@ -387,8 +555,15 @@ class LineSizingWindow(QMainWindow):
         prev = self.arr_combo.currentData()
         self.arr_combo.clear()
         if not ground:
-            for k, lab in self.tables.air_arrangements(m).items():
+            ct = self.cable
+            gm = m
+            if ct is not None and ct.ampacity_model not in (None, "IEC"):
+                gm = self.tables.tab_group_method(ct.ampacity_model, m)
+            arrs = self.tables.air_arrangements(gm).items() if gm else []
+            for k, lab in arrs:
                 self.arr_combo.addItem(lab, k)
+            if not arrs:
+                self.arr_combo.addItem("Kaynakta gruplama katsayısı yok (yalnız tek devre)", "BUNCHED")
             i = self.arr_combo.findData(prev)
             if i >= 0:
                 self.arr_combo.setCurrentIndex(i)
@@ -401,11 +576,21 @@ class LineSizingWindow(QMainWindow):
         self.ia_edit.setEnabled(d == DEVICE_FUSE)
 
     def _on_limit_preset(self) -> None:
-        key, val = self.limit_combo.currentData()
+        data = self.limit_combo.currentData()
+        if not data:
+            return
+        key, val = data
         custom = key == CUSTOM_LIMIT
         self.limit_spin.setEnabled(custom)
         if not custom:
             self.limit_spin.setValue(val)
+        if key in ("TR_LIGHTING_SOCKET", "TR_MOTOR"):
+            self.limit_hint.setText("Yönetmelik sınırı yapı bağlantı kutusundan tüketiciye kadardır: 'önceki düşüm' "
+                                    "alanına bağlantı kutusundan bu panoya kadar olan düşümü girin.")
+        elif key == "TR_TRAFO_TO_BUILDING":
+            self.limit_hint.setText("Transformatör çıkışından yapı bağlantı kutusuna kadar olan hat için.")
+        else:
+            self.limit_hint.setText("")
 
     # ------------------------------------------------------------ hesap
     def read_input(self) -> LineInput:
@@ -416,11 +601,13 @@ class LineSizingWindow(QMainWindow):
             system=self.system_combo.currentData(), voltage_v=self.voltage_spin.value(),
             cos_phi=self.cos_spin.value(), material=self.material_combo.currentData(),
             insulation=self.insulation_combo.currentData(), conductor_class=self.class_combo.currentData(),
+            cable_type=self.type_combo.currentData(), cores=self.cores_spin.value() or None,
+            layout=self.layout_combo.currentData(), product=self.product,
             method=self.method_combo.currentData(), ambient_c=self.ambient_spin.value(),
             ground_c=self.ground_spin.value(), soil_resistivity=self.soil_spin.value(),
             buried_in_duct=self.duct_check.isChecked(), arrangement=self.arr_combo.currentData() or "BUNCHED",
             circuits=self.circuits_spin.value(), ground_clearance=self.clear_combo.currentData(),
-            harmonic3_pct=self.harm_spin.value(), vdrop_limit_pct=self.limit_spin.value(),
+            harmonic3_pct=0.0 if self.system_combo.currentData() == SYSTEM_DC else self.harm_spin.value(), vdrop_limit_pct=self.limit_spin.value(),
             upstream_vdrop_pct=self.upstream_spin.value(), reactance_ohm_km=_opt_float(self.reactance_edit),
             temperature_mode=self.temp_combo.currentData(), device=dev,
             device_in_a=_opt_float(self.in_edit) if dev != "YOK" else None, mcb_curve=self.curve_combo.currentText(),
@@ -447,6 +634,23 @@ class LineSizingWindow(QMainWindow):
 
     def _fill_selection(self, res: SizingResult) -> None:
         self.summary_label.setText(res.summary_tr)
+        col = CONF_COLOR.get(res.confidence, "#333")
+        conf = [f"<b>Veri güveni: <span style='color:{col}'>{res.confidence}</span></b>"]
+        if res.inp.product is not None:
+            conf.append(f"Üretici verisi: {res.inp.product.label} — kaynak: {res.inp.product.source}")
+        conf += [f"Varsayım: {a}" for a in res.assumptions]
+        conf += [f"<span style='color:#c62828'>Uygun değil: {e}</span>" for e in res.suitability]
+        self.conf_label.setText("<br>".join(conf))
+        if res.sensitivity:
+            head = ("<b style='color:#8a6d00'>SINIRDA</b> — koşullar biraz kötüleşirse önerilen kesit yetmiyor"
+                    + (f"; dayanıklı seçim <b>{res.robust_section:g} mm²</b>" if res.robust_section else
+                       "; tablodaki kesitlerle dayanıklı seçim bulunamadı")
+                    if res.marginal else "<b style='color:#2e7d32'>Duyarlılık: dayanıklı</b> — aşağıdaki kötüleşmelerde de geçiyor")
+            rows = [f"• {sc.name}: {sc.status.value}" + ("" if sc.status is CheckStatus.PASS else f" ({sc.detail})")
+                    for sc in res.sensitivity]
+            self.sens_label.setText(head + "<br>" + "<br>".join(rows))
+        else:
+            self.sens_label.setText("")
         self.warn_label.setText("\n".join("• " + w for w in res.warnings))
         t = self.sel_table
         t.blockSignals(True)
@@ -497,12 +701,15 @@ class LineSizingWindow(QMainWindow):
         self.selected = e
         inp = self.result.inp
         # gerilim düşümü
-        b = "2" if inp.system == SYSTEM_1P else "√3"
-        ref = "Vn (faz-nötr)" if inp.system == SYSTEM_1P else "Un (fazlar arası)"
+        b = "2" if inp.system in (SYSTEM_1P, SYSTEM_DC) else "√3"
+        ref = {SYSTEM_1P: "Vn (faz-nötr)", SYSTEM_3P: "Un (fazlar arası)", SYSTEM_DC: "U (DC)"}[inp.system]
         c = e.check("Gerilim düşümü")
+        formula = ("ΔU = 2 · IB · L · R (DC)" if inp.system == SYSTEM_DC else
+                   f"ΔU = {b} · IB · L · (R·cosφ + X·sinφ)")
         lines = [f"<b>{e.section_mm2:g} mm² — gerilim düşümü: {c.status.value if c else '—'}</b>",
-                 f"ΔU = {b} · IB · L · (R·cosφ + X·sinφ); yüzde {ref} = {inp.nominal_voltage():g} V'a göre "
+                 f"{formula}; yüzde {ref} = {inp.nominal_voltage():g} V'a göre "
                  "(IEC 60364-5-52 Ek G, EIG Fig. G29).",
+                 f"Direnç kaynağı: {e.r_source}", f"Reaktans kaynağı: {e.x_source}",
                  f"İletken sıcaklığı: {e.conductor_temp_c:.1f} °C; R20 = {e.r20_ohm_km if e.r20_ohm_km is not None else '—'} Ω/km "
                  f"→ R = {e.r_ohm_km:.4g} Ω/km; X = {e.x_ohm_km:g} Ω/km" if e.r_ohm_km is not None else
                  "Direnç verisi yok (VERİ YOK).",
@@ -524,7 +731,8 @@ class LineSizingWindow(QMainWindow):
         # akım kapasitesi
         ac = e.check("Akım kapasitesi")
         self.amp_label.setText(
-            f"{e.section_mm2:g} mm², {inp.method} yöntemi, {inp.loaded_conductors} yüklü iletken: tablo Iz = "
+            f"{e.section_mm2:g} mm², {inp.method} yöntemi, {inp.loaded_conductors} yüklü iletken "
+            f"[{e.data_source or '—'}]: tablo Iz = "
             f"{e.iz_table_a if e.iz_table_a is not None else 'VERİ YOK'} A, düzeltilmiş I'z = "
             f"{'%.1f' % e.iz_corrected_a if e.iz_corrected_a is not None else 'VERİ YOK'} A. "
             f"{ac.status.value + ': ' + ac.detail if ac else ''}")

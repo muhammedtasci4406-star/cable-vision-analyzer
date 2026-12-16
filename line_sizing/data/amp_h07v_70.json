@@ -1,0 +1,114 @@
+{
+ "table_id": "EUPEN-4.4.2",
+ "title_tr": "H07V-U/R/K, H07Z1 tek damarlı kılıfsız, 70 °C — A1/B1 akım kapasitesi",
+ "standard_ref": "HD 60364-5-52 (A1, B1), 70 °C",
+ "source_name": "Eupen, Technical Data for Harmonised Cables, bölüm 4.4.2",
+ "source_url": "https://www.eupen.com/cable/wp-content/uploads/sites/2/EUPEN_Technical_Data_for_Harmonised_cables.pdf",
+ "source_revision": null,
+ "accessed": "2026-12-16",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak belgedeki değerler aynen aktarıldı.",
+ "notes": [
+  "Yalnız A1 ve B1 (boru/kanal içinde) için verilmiştir (bölüm 4.4.1).",
+  "Gruplama için IEC 60364-5-52 B.52.17 'demet' satırı kullanılır; kaynaktaki 2–9 değerleri onunla aynıdır."
+ ],
+ "max_conductor_temp_c": 70,
+ "reference_ambient_c": 30,
+ "ground": false,
+ "methods": {
+  "A1": {
+   "2": {
+    "1.5": 14.5,
+    "2.5": 19.5,
+    "4": 26,
+    "6": 34,
+    "10": 46,
+    "16": 61,
+    "25": 80,
+    "35": 99,
+    "50": 119,
+    "70": 151,
+    "95": 182,
+    "120": 210,
+    "150": 240,
+    "185": 273,
+    "240": 321,
+    "300": 367
+   },
+   "3": {
+    "1.5": 13.5,
+    "2.5": 18,
+    "4": 24,
+    "6": 31,
+    "10": 42,
+    "16": 56,
+    "25": 73,
+    "35": 89,
+    "50": 108,
+    "70": 136,
+    "95": 164,
+    "120": 188,
+    "150": 216,
+    "185": 245,
+    "240": 286,
+    "300": 328
+   }
+  },
+  "B1": {
+   "2": {
+    "1.5": 17.5,
+    "2.5": 24,
+    "4": 32,
+    "6": 41,
+    "10": 57,
+    "16": 76,
+    "25": 101,
+    "35": 125,
+    "50": 151,
+    "70": 192,
+    "95": 232,
+    "120": 269,
+    "150": 300,
+    "185": 341,
+    "240": 400,
+    "300": 458
+   },
+   "3": {
+    "1.5": 15.5,
+    "2.5": 21,
+    "4": 28,
+    "6": 36,
+    "10": 50,
+    "16": 68,
+    "25": 89,
+    "35": 110,
+    "50": 134,
+    "70": 171,
+    "95": 207,
+    "120": 239,
+    "150": 262,
+    "185": 296,
+    "240": 346,
+    "300": 394
+   }
+  }
+ },
+ "temp_factors": {
+  "10": 1.22,
+  "15": 1.17,
+  "20": 1.12,
+  "25": 1.06,
+  "30": 1.0,
+  "35": 0.94,
+  "40": 0.87,
+  "45": 0.79,
+  "50": 0.71,
+  "55": 0.61,
+  "60": 0.5,
+  "65": 0.35
+ },
+ "group_methods": {
+  "A1": "A1",
+  "B1": "B1"
+ }
+}
