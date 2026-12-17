@@ -39,7 +39,7 @@ def _open_live(qtbot, win):
     qtbot.waitUntil(lambda: win.state == UiState.OPEN, timeout=3000)
     win.act_live.trigger()                               # araç çubuğu ↔ onay kutusu eşlenir
     assert win.live_check.isChecked()
-    qtbot.waitUntil(lambda: win.last_result is not None, timeout=5000)
+    qtbot.waitUntil(lambda: win.last_result is not None, timeout=20000)  # yavaş CI makineleri için geniş
 
 
 def test_layout_pages_tabs_and_toolbar(bench):

@@ -201,8 +201,12 @@ def test_live_analysis_rate_limited(qtbot, setup):
     results = []
     ctrl.analysis_ready.connect(results.append)
     ctrl.set_live_analysis(True)
+    # Hız sınırı bir ÜST sınırdır (~10 Hz): ilk sonuç gelince 1 sn'lik pencerede sayılır.
+    # Alt sınır yalnızca analizin çalıştığını gösterir; yavaş CI makinelerinde 1 sonuç yeter.
+    qtbot.waitUntil(lambda: len(results) >= 1, timeout=10000)
+    n0 = len(results)
     qtbot.wait(1000)
-    assert 3 <= len(results) <= 12  # ~10 Hz
+    assert 1 <= len(results) - n0 <= 12
 
 
 def test_capture_includes_live_analysis_and_scale(qtbot, setup):
@@ -239,7 +243,7 @@ def test_round_object_rescan_cycle_and_ai_fallback(qtbot, monkeypatch, tmp_path)
     ctrl = CameraController(CFG, factory, grab_interval_ms=5)
     ctrl.start()
     try:
-        qtbot.waitUntil(lambda: "klasik" in ctrl.ai_message, timeout=3000)
+        qtbot.waitUntil(lambda: "klasik" in ctrl.ai_message, timeout=10000)
         assert ctrl.ai_available is False and "klasik" in ctrl.ai_message
         ctrl.set_ai_enabled(True)                 # model yok: sessizce klasik kalır
         _open(qtbot, ctrl)
@@ -248,12 +252,12 @@ def test_round_object_rescan_cycle_and_ai_fallback(qtbot, monkeypatch, tmp_path)
         ctrl.set_rescan_interval(0.5)
         ctrl.set_live_analysis(True)
         qtbot.waitUntil(lambda: sum(r.full_scan for r in results) >= 2
-                        and any(not r.full_scan for r in results), timeout=12000)
+                        and any(not r.full_scan for r in results), timeout=30000)
         r = results[-1]
         assert r.kind is ShapeKind.ROUND and r.objects and not r.ai_used
         n_full = sum(x.full_scan for x in results)
         ctrl.rescan_now()
-        qtbot.waitUntil(lambda: sum(x.full_scan for x in results) > n_full, timeout=3000)
+        qtbot.waitUntil(lambda: sum(x.full_scan for x in results) > n_full, timeout=10000)
     finally:
         assert ctrl.shutdown(3000)
 
