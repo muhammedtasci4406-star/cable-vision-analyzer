@@ -287,3 +287,24 @@
 - Düzeltmeler: _show_matches'te getattr(c,"combined",c.score) RankedCandidate'te AttributeError veriyordu
   (uç kesit analizinden sonra); "± 0,00" yerine "± <0,01".
 - Testler: tests/unit/test_v28_cable_estimate.py, tests/integration/test_v28_estimate_ui.py.
+
+## v0.29 (16–17.12.2026): Sade arayüz (KabloSeç düzeni)
+- Dock'lar kaldırıldı. `interface/shell.py`: make_accent_line, make_panel, StepIndicator(set_state/is_done/hint),
+  StatCard, nav_tile, DashboardPage(refresh), SettingsPage(refresh). MainWindow._build_pages(): başlık +
+  step_indicator + banner + `self.pages` (QTabWidget#mainPages), `page_widgets` sırası home, measure, analysis,
+  catalog, line_sizing, history, production, settings. show_page(key, control_tab=None), current_page(),
+  start_measuring() (_live_after_open: tara→aç→canlı), update_steps() (state/scale/last_result/kayıt
+  değişince çağrılır). Ölçüm sayfası = QSplitter[canlı görüntü, self.tabs (Kamera/Ölçüm/Yapay Zekâ)];
+  Analiz = analysis_panel + capture_page; Geçmiş = project_panel + bottom_tabs (Ölçüm Geçmişi, Geçmiş Grafiği,
+  Bildirimler, Olay Günlüğü). LineSizingWindow sayfa olarak gömülü (Qt.Widget), open_line_sizing sayfayı açar.
+- navigation.PAGES hedefleri: "page:<anahtar>[/<öznitelik>]", "tab:<i>" (Ölçüm kontrol sekmesi), "call:"; artık
+  PLANLI sayfa yok. show_settings_help → Ayarlar sayfası. Üretim sayfası basit modda da görünür.
+- theme.py KabloSeç paleti (#0F172A/#1E293B/#243244, vurgu #00B8A9). QSS'te sekmeye font-size/bold verme:
+  Qt sekme genişliğini eski yazı tipiyle hesaplayıp metni kırpıyor; büyük yazı tipi kodda tabBar().setFont ile.
+- catalog_panel.py: özet kartları (stat_records/families/makers/matches), family + conductor süzgeci,
+  clear_filters, add_record/update_record/delete_record (+ on_add/on_edit/on_delete onaylı), CatalogEntryDialog
+  (normalize_record ile denetler; aile combo verisi kod), select_id/selected_id, on_make_expected. COLUMNS
+  sadeleşti (Kablo adı, Aile, Yapı, Kesit, Damar, Dış çap, Eşleşme aralığı, Skor, Gerilim, İletken, Üretici,
+  Doğrulama). Vurguda koyu yazı (koyu temada okunur).
+- Testler: tests/integration/test_v29_pages_ui.py, test_catalog_panel.py v29 testleri; dock testleri sayfa düzenine
+  çevrildi. 748 passed / 15 skipped.

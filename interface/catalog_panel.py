@@ -1,4 +1,9 @@
-"""Kablo kataloğu ekranı: SQLite kayıtları, arama/filtre, ölçüme uyanlar, ayrıntı, içe/dışa aktarma."""
+"""Kablo kataloğu sayfası (v0.29, KabloSeç düzeni).
+
+Önceki KabloSeç uygulamasındaki katalog sekmesi örnek alındı: üstte özet kartları, tek satır arama + süzgeçler +
+kayıt sayısı, "＋ Ekle / ✎ Düzenle / 🗑 Sil" düğmeleri, sade tablo ve sağda seçili kablonun ayrıntı kartı.
+Elle eklenen/düzenlenen kayıtta ölçü varsa üretici, belge ve veri kaynağı zorunludur (kaynaksız ölçü yazılmaz).
+"""
 
 from __future__ import annotations
 
@@ -11,12 +16,17 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSplitter,
     QTableWidget,
@@ -28,17 +38,45 @@ from PyQt5.QtWidgets import (
 
 from catalog.cable_catalog import Catalog
 from catalog.catalog_db import CatalogDataError, CatalogDB, ProductRecord
-from catalog.schema import FIELD_LABELS, FIELD_NAMES, VERI_YOK, MainCategory, Verification
+from catalog.schema import (
+    FIELD_LABELS,
+    FIELD_NAMES,
+    VERI_YOK,
+    MainCategory,
+    Verification,
+)
 from measurement.catalog_check import CatalogCheckResult
 
 log = logging.getLogger(__name__)
 
-COLUMNS = ("Kablo adı", "Üretici", "Dış çap (mm)", "Eşleşme aralığı (mm)", "Skor", "Aile", "Kategori",
-           "Gerilim", "Damar", "Yalıtım / kılıf", "Zırh / ekran", "Standart", "Doğrulama")
+COLUMNS = ("Kablo adı", "Aile", "Yapı", "Kesit (mm²)", "Damar", "Dış çap (mm)", "Eşleşme aralığı (mm)", "Skor",
+           "Gerilim", "İletken", "Üretici", "Doğrulama")
 COL_SCORE = COLUMNS.index("Skor")
 
-GREEN = QColor(200, 240, 200)
-YELLOW = QColor(255, 240, 190)
+# Koyu temada da okunur vurgu: açık zemin + koyu yazı
+GREEN = QColor("#A7F3D0")
+YELLOW = QColor("#FDE68A")
+DARK_TEXT = QColor("#0F172A")
+
+CONDUCTORS = ("Bakır", "Alüminyum")
+
+# Ekle/Düzenle formundaki alanlar (alan adı, etiket, sayısal mı)
+FORM_FIELDS: tuple[tuple[str, str, bool], ...] = (
+    ("cable_name", "Kablo adı *", False),
+    ("manufacturer", "Üretici", False),
+    ("construction", "Yapı (ör. 3x2,5)", False),
+    ("cross_section_mm2", "İletken kesiti (mm²)", True),
+    ("core_count", "Damar sayısı", True),
+    ("rated_voltage", "Anma gerilimi (ör. 0,6/1 kV)", False),
+    ("outer_diameter_mm", "Dış çap (mm)", True),
+    ("outer_diameter_min_mm", "Dış çap min (mm)", True),
+    ("outer_diameter_max_mm", "Dış çap maks (mm)", True),
+    ("insulation_material", "Yalıtım malzemesi", False),
+    ("sheath_material", "Dış kılıf malzemesi", False),
+    ("standard", "Standart", False),
+    ("manufacturer_doc", "Üretici belgesi (bağlantı / sayfa)", False),
+    ("data_source", "Veri kaynağı (nereden aktarıldı)", False),
+)
 
 
 def _num(v) -> str:
@@ -61,9 +99,105 @@ class _NumItem(QTableWidgetItem):
         return super().__lt__(other)
 
 
+def _stat_card(title: str) -> tuple[QFrame, QLabel]:
+    frame = QFrame()
+    frame.setObjectName("card")
+    lay = QVBoxLayout(frame)
+    lay.setContentsMargins(12, 8, 12, 8)
+    lay.setSpacing(2)
+    t = QLabel(title)
+    t.setObjectName("cardTitle")
+    v = QLabel("—")
+    v.setObjectName("valueMid")
+    lay.addWidget(t)
+    lay.addWidget(v)
+    return frame, v
+
+
+class CatalogEntryDialog(QDialog):
+    """＋ Ekle / ✎ Düzenle formu. Kaydetmeden önce ``normalize_record`` kurallarıyla denetlenir."""
+
+    def __init__(self, families: list[dict], record: dict | None = None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Kabloyu düzenle" if record else "Kataloğa kablo ekle")
+        self.base = dict(record or {})
+        self.family = QComboBox()
+        self._category = {f["code"]: f["main_category"] for f in families}
+        for f in families:
+            self.family.addItem(f"{f['code']} — {f['alt_names']}" if f.get("alt_names") else f["code"], f["code"])
+        self.conductor = QComboBox()
+        self.conductor.addItem(VERI_YOK, None)
+        for c in CONDUCTORS:
+            self.conductor.addItem(c, c)
+        self.edits: dict[str, QLineEdit] = {}
+        form = QFormLayout()
+        form.addRow("Aile *", self.family)
+        for name, label, _numeric in FORM_FIELDS:
+            e = QLineEdit()
+            v = self.base.get(name)
+            if v is not None:
+                e.setText(_num(v) if isinstance(v, (int, float)) else str(v))
+            if name in ("manufacturer_doc", "data_source"):
+                e.setPlaceholderText("Ölçü girdiyseniz zorunlu")
+            self.edits[name] = e
+            form.addRow(label, e)
+            if name == "rated_voltage":
+                form.addRow("İletken", self.conductor)
+        self.notes = QPlainTextEdit(self.base.get("notes") or "")
+        self.notes.setFixedHeight(60)
+        form.addRow("Notlar", self.notes)
+        if record:
+            i = self.family.findData(record.get("family"))
+            self.family.setCurrentIndex(max(i, 0))
+            self.conductor.setCurrentIndex(max(self.conductor.findData(record.get("conductor_material")), 0))
+        info = QLabel("Boş bırakılan alan <b>VERİ YOK</b> olarak kalır; tahmin yazılmaz. Ölçü değeri girilen "
+                      "kayıtta üretici, belge ve veri kaynağı zorunludur.")
+        info.setWordWrap(True)
+        info.setProperty("role", "muted")
+        self.error = QLabel("")
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet("color:#F87171;")
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText("Kaydet")
+        buttons.button(QDialogButtonBox.Cancel).setText("Vazgeç")
+        buttons.accepted.connect(self._try_accept)
+        buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(info)
+        lay.addWidget(self.error)
+        lay.addWidget(buttons)
+        self.result_record: dict | None = None
+
+    def values(self) -> dict:
+        rec = dict(self.base)
+        fam = self.family.currentData()
+        if fam:
+            rec["family"], rec["main_category"] = fam, self._category[fam]
+        for name, _label, _numeric in FORM_FIELDS:
+            rec[name] = self.edits[name].text().strip() or None
+        rec["conductor_material"] = self.conductor.currentData()
+        rec["notes"] = self.notes.toPlainText().strip() or None
+        return rec
+
+    def _try_accept(self) -> None:
+        from catalog.catalog_db import normalize_record
+
+        if not self.edits["cable_name"].text().strip() or not self.family.currentData():
+            self.error.setText("Kablo adı ve aile zorunlu.")
+            return
+        try:
+            normalize_record(self.values())
+        except (CatalogDataError, ValueError) as exc:
+            self.error.setText(str(exc))
+            return
+        self.result_record = self.values()
+        self.accept()
+
+
 class CatalogPanel(QWidget):
     expected_selected = pyqtSignal(str)   # katalog kimliği
-    catalog_changed = pyqtSignal()        # içe aktarma sonrası
+    catalog_changed = pyqtSignal()        # içe aktarma / ekleme / düzenleme / silme sonrası
 
     def __init__(self, db: CatalogDB | None, catalog: Catalog | None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -77,10 +211,26 @@ class CatalogPanel(QWidget):
         self._ranges: dict[str, tuple[float, float]] = {}
         self._range_src: dict[str, str] = {}
 
+        # ---- özet kartları
+        cards = QHBoxLayout()
+        c1, self.stat_records = _stat_card("Kayıtlı kablo")
+        c2, self.stat_families = _stat_card("Kablo ailesi")
+        c3, self.stat_makers = _stat_card("Üretici")
+        c4, self.stat_matches = _stat_card("Son ölçüme uyan")
+        for c in (c1, c2, c3, c4):
+            cards.addWidget(c)
+
+        # ---- arama + süzgeçler (KabloSeç: Ara… + iletken + sayı)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Ara: N2XY, 4x16, HES, XLPE, zırhlı…")
+        self.search.setPlaceholderText("🔍 Ara: N2XY, 4x16, NYM 3x2,5, XLPE, zırhlı…")
         self.search.setClearButtonEnabled(True)
-        self.search.setMinimumWidth(220)
+        self.search.setMinimumWidth(240)
+        self.family = QComboBox()
+        self.family.addItem("Tüm aileler", None)
+        self.conductor = QComboBox()
+        self.conductor.addItem("İletken: Tümü", None)
+        for c in CONDUCTORS:
+            self.conductor.addItem(c, c)
         self.category = QComboBox()
         self.category.addItem("Tüm kategoriler", None)
         for c in MainCategory:
@@ -89,69 +239,115 @@ class CatalogPanel(QWidget):
         self.manufacturer.addItem("Tüm üreticiler", None)
         self.only_matches = QCheckBox("Yalnızca ölçüme uyanlar")
         self.count_label = QLabel()
-        self.import_button = QPushButton("İçe aktar (CSV/Excel)…")
-        self.export_button = QPushButton("Dışa aktar (CSV/Excel)…")
+        self.count_label.setProperty("role", "muted")
+        self.clear_filters_button = QPushButton("Süzgeçleri temizle")
+        self.clear_filters_button.setObjectName("ghost")
+
+        # ---- işlem düğmeleri
+        self.add_button = QPushButton("＋ Ekle")
+        self.add_button.setObjectName("primary")
+        self.edit_button = QPushButton("✎ Düzenle")
+        self.delete_button = QPushButton("🗑 Sil")
+        self.delete_button.setObjectName("danger")
+        self.expected_button = QPushButton("★ Beklenen kablo yap")
+        self.expected_button.setToolTip("Seçili kabloyu ölçümde beklenen tip yapar (çift tık ile aynı).")
+        self.import_button = QPushButton("⇩ İçe aktar (CSV/Excel)…")
+        self.export_button = QPushButton("⇧ Dışa aktar (CSV/Excel)…")
         self.coverage_label = QLabel()
         self.coverage_label.setWordWrap(True)
-        self.coverage_label.setStyleSheet("color: #444; font-size: 11px;")
+        self.coverage_label.setProperty("role", "muted")
 
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         # ResizeToContents her hücre değişiminde tabloyu yeniden ölçer ve canlı vurgulamada
         # GUI'yi/GIL'i kilitler; genişlikler bir kez doldurulduktan sonra ayarlanır.
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.table.horizontalHeader().setStretchLastSection(True)
+
+        self.detail_title = QLabel("Kablo seçin")
+        self.detail_title.setObjectName("cardTitle")
+        self.detail_title.setWordWrap(True)
         self.details = QTextBrowser()
         self.details.setOpenExternalLinks(True)
-        self.details.setMinimumWidth(260)
-        self.details.setPlaceholderText("Ayrıntı için bir satır seçin.")
+        self.details.setMinimumWidth(300)
+        self.details.setPlaceholderText("Ayrıntı için tablodan bir satır seçin.")
+        detail_card = QFrame()
+        detail_card.setObjectName("card")
+        dl = QVBoxLayout(detail_card)
+        dl.setContentsMargins(10, 10, 10, 10)
+        dl.addWidget(self.detail_title)
+        dl.addWidget(self.details, 1)
 
         legend = QLabel(
-            "<span style='background:#c8f0c8'>&nbsp;yeşil&nbsp;</span> ölçüm kaydın eşleşme aralığında, "
-            "<span style='background:#fff0be'>&nbsp;sarı&nbsp;</span> sınırda, <b>kalın</b> = beklenen tip. "
-            "Skor yalnızca dış çap tutarlılığıdır. Çift tık: beklenen tip olarak seç. "
-            "Boş alanlar <b>VERİ YOK</b> (üretici belgesinde yok; tahmin edilmez)."
-        )
+            "<span style='background:#A7F3D0;color:#0F172A'>&nbsp;yeşil&nbsp;</span> ölçüm kaydın eşleşme "
+            "aralığında, <span style='background:#FDE68A;color:#0F172A'>&nbsp;sarı&nbsp;</span> sınırda, "
+            "<b>kalın</b> = beklenen tip. Skor yalnızca dış çap tutarlılığıdır. Boş alanlar <b>VERİ YOK</b> "
+            "(üretici belgesinde yok; tahmin edilmez).")
         legend.setWordWrap(True)
+        legend.setProperty("role", "muted")
         self.disclaimer = QLabel()
         self.disclaimer.setWordWrap(True)
-        self.disclaimer.setStyleSheet("color: #7a4a00; font-size: 11px;")
+        self.disclaimer.setProperty("role", "muted")
 
-        top = QHBoxLayout()
-        top.addWidget(self.search, 3)
-        top.addWidget(self.category, 1)
-        top.addWidget(self.manufacturer, 1)
-        top.addWidget(self.only_matches)
-        top.addWidget(self.count_label)
+        filt_frame = QFrame()
+        filt_frame.setObjectName("panel")
+        fl = QVBoxLayout(filt_frame)
+        fl.setContentsMargins(10, 8, 10, 8)
+        r1 = QHBoxLayout()
+        r1.addWidget(self.search, 3)
+        r1.addWidget(self.family, 1)
+        r1.addWidget(self.conductor)
+        r1.addWidget(self.category)
+        r1.addWidget(self.manufacturer)
+        r2 = QHBoxLayout()
+        for b in (self.add_button, self.edit_button, self.delete_button, self.expected_button):
+            r2.addWidget(b)
+        r2.addSpacing(12)
+        r2.addWidget(self.only_matches)
+        r2.addWidget(self.clear_filters_button)
+        r2.addStretch(1)
+        r2.addWidget(self.count_label)
+        fl.addLayout(r1)
+        fl.addLayout(r2)
+
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self.table)
+        split.addWidget(detail_card)
+        split.setStretchFactor(0, 4)
+        split.setStretchFactor(1, 1)
         io = QHBoxLayout()
         io.addWidget(self.import_button)
         io.addWidget(self.export_button)
         io.addWidget(self.coverage_label, 1)
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(self.table)
-        split.addWidget(self.details)
-        split.setStretchFactor(0, 4)
-        split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
-        lay.addLayout(top)
-        lay.addWidget(legend)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.addLayout(cards)
+        lay.addWidget(filt_frame)
         lay.addWidget(split, 1)
+        lay.addWidget(legend)
         lay.addLayout(io)
         lay.addWidget(self.disclaimer)
 
+        for combo in (self.family, self.conductor, self.category, self.manufacturer):
+            combo.currentIndexChanged.connect(self.apply_filter)
         self.search.textChanged.connect(self.apply_filter)
-        self.category.currentIndexChanged.connect(self.apply_filter)
-        self.manufacturer.currentIndexChanged.connect(self.apply_filter)
         self.only_matches.toggled.connect(self.apply_filter)
+        self.clear_filters_button.clicked.connect(self.clear_filters)
         self.table.cellDoubleClicked.connect(self._on_double_click)
         self.table.itemSelectionChanged.connect(self._show_details)
+        self.add_button.clicked.connect(self.on_add)
+        self.edit_button.clicked.connect(self.on_edit)
+        self.delete_button.clicked.connect(self.on_delete)
+        self.expected_button.clicked.connect(self.on_make_expected)
         self.import_button.clicked.connect(self.on_import)
         self.export_button.clicked.connect(self.on_export)
-        self.import_button.setEnabled(db is not None)
-        self.export_button.setEnabled(db is not None)
+        for b in (self.import_button, self.export_button, self.add_button):
+            b.setEnabled(db is not None)
         self.reload(catalog)
 
     # ------------------------------------------------------------------
@@ -172,10 +368,23 @@ class CatalogPanel(QWidget):
             self.manufacturer.addItem(m, m)
         self.manufacturer.setCurrentIndex(max(self.manufacturer.findData(cur), 0))
         self.manufacturer.blockSignals(False)
+        cur_f = self.family.currentData()
+        fams = sorted({p["family"] for p in self._records.values() if p["family"]})
+        self.family.blockSignals(True)
+        self.family.clear()
+        self.family.addItem("Tüm aileler", None)
+        for f in fams:
+            self.family.addItem(f, f)
+        self.family.setCurrentIndex(max(self.family.findData(cur_f), 0))
+        self.family.blockSignals(False)
+        self.stat_records.setText(str(len(self._records)))
+        self.stat_families.setText(str(len(fams)))
+        self.stat_makers.setText(str(self.manufacturer.count() - 1))
         self.disclaimer.setText(("⚠ " + catalog.disclaimer) if catalog is not None else "Katalog yüklenemedi.")
         self._update_coverage()
         self._fill()
         self.apply_filter()
+        self._show_details()
 
     def _update_coverage(self) -> None:
         if self.db is None:
@@ -201,30 +410,34 @@ class CatalogPanel(QWidget):
             ver = p["verification"]
             values = [
                 QTableWidgetItem(p["cable_name"]),
-                QTableWidgetItem(p.display("manufacturer")),
+                QTableWidgetItem(p["family"]),
+                QTableWidgetItem(p.display("construction")),
+                _NumItem(p["cross_section_mm2"]),
+                _NumItem(p["core_count"]),
                 _NumItem(p["outer_diameter_mm"]),
                 _NumItem(rng[0] if rng else None, rng_text),
                 _NumItem(None, ""),
-                QTableWidgetItem(p["family"]),
-                QTableWidgetItem(cat_label),
                 QTableWidgetItem(p.display("rated_voltage")),
-                _NumItem(p["core_count"]),
-                QTableWidgetItem(f"{p.display('insulation_material')} / {p.display('sheath_material')}"),
-                QTableWidgetItem(f"{p.display('armour_info')} / {p.display('screen_info')}"),
-                QTableWidgetItem(p.display("standard")),
+                QTableWidgetItem(p.display("conductor_material")),
+                QTableWidgetItem(p.display("manufacturer")),
                 QTableWidgetItem(Verification(ver).label_tr if ver else VERI_YOK),
             ]
+            values[1].setToolTip(cat_label)
             values[0].setData(Qt.UserRole, p.id)
             values[0].setToolTip(f"{p.id}\nKaynak: {p.display('manufacturer_doc')}")
             if rng:
-                values[3].setToolTip(self._range_src.get(p.id, ""))
+                values[6].setToolTip(self._range_src.get(p.id, ""))
             for col, item in enumerate(values):
                 self.table.setItem(row, col, item)
         self.table.setSortingEnabled(True)
         self.table.sortItems(COLUMNS.index("Dış çap (mm)"), Qt.AscendingOrder)
         self.table.resizeColumnsToContents()
-        for col in (COLUMNS.index("Zırh / ekran"), COLUMNS.index("Standart")):
-            self.table.setColumnWidth(col, min(self.table.columnWidth(col), 260))
+        caps = {"Kablo adı": 190, "Aile": 110, "Yapı": 110, "Kesit (mm²)": 90, "Damar": 64, "Dış çap (mm)": 108,
+                "Eşleşme aralığı (mm)": 150, "Skor": 64, "Gerilim": 110, "İletken": 90, "Üretici": 130,
+                "Doğrulama": 220}
+        for col, name in enumerate(COLUMNS):
+            w = self.table.columnWidth(col)
+            self.table.setColumnWidth(col, max(min(w, caps[name]), 60 if name == "Skor" else 0))
 
     def _row_id(self, row: int) -> str | None:
         item = self.table.item(row, 0)
@@ -246,6 +459,8 @@ class CatalogPanel(QWidget):
         q = self.search.text().strip().lower().replace("×", "x")
         cat = self.category.currentData()
         man = self.manufacturer.currentData()
+        fam = self.family.currentData()
+        cond = self.conductor.currentData()
         shown = 0
         for row in range(self.table.rowCount()):
             eid = self._row_id(row)
@@ -257,12 +472,17 @@ class CatalogPanel(QWidget):
                 visible = False
             if man is not None and (p is None or p["manufacturer"] != man):
                 visible = False
+            if fam is not None and (p is None or p["family"] != fam):
+                visible = False
+            if cond is not None and (p is None or p["conductor_material"] != cond):
+                visible = False
             if self.only_matches.isChecked() and eid not in self._match:
                 visible = False
             self.table.setRowHidden(row, not visible)
             shown += visible
         self.count_label.setText(f"{shown} / {self.table.rowCount()} kayıt"
                                  + (f" — {len(self._match)} tanesi ölçüme uyuyor" if self._match else ""))
+        self.stat_matches.setText(str(len(self._match)) if self._match else "—")
 
     def set_check_result(self, result: CatalogCheckResult | None) -> None:
         match = {c.entry.id: c.fully_inside for c in result.candidates} if result else {}
@@ -290,9 +510,11 @@ class CatalogPanel(QWidget):
                         (eid == old_expected) == (eid == expected):
                     continue            # yalnızca durumu değişen satırlar yeniden boyanır
                 brush = QBrush(GREEN if match.get(eid) else YELLOW) if eid in match else QBrush()
+                fg = QBrush(DARK_TEXT) if eid in match else QBrush()
                 for col in range(self.table.columnCount()):
                     it = self.table.item(row, col)
                     it.setBackground(brush)
+                    it.setForeground(fg)
                     it.setFont(bold if eid == expected else normal)
         finally:
             self.table.setSortingEnabled(sorting)
@@ -335,10 +557,126 @@ class CatalogPanel(QWidget):
             rows.append(f"<tr><td><b>Eşleşme aralığı</b></td><td>{self._range_src[eid]}</td></tr>")
         return "<table cellspacing='2'>" + "".join(rows) + "</table>"
 
-    def _show_details(self) -> None:
+    def selected_id(self) -> str | None:
         rows = self.table.selectionModel().selectedRows()
-        if rows:
-            self.details.setHtml(self.details_html(self._row_id(rows[0].row())))
+        return self._row_id(rows[0].row()) if rows else None
+
+    def select_id(self, eid: str) -> bool:
+        for row in range(self.table.rowCount()):
+            if self._row_id(row) == eid:
+                self.table.selectRow(row)
+                self.table.scrollToItem(self.table.item(row, 0))
+                return True
+        return False
+
+    def _show_details(self) -> None:
+        eid = self.selected_id()
+        has = eid is not None
+        self.edit_button.setEnabled(has and self.db is not None)
+        self.delete_button.setEnabled(has and self.db is not None)
+        self.expected_button.setEnabled(has)
+        if not has:
+            self.detail_title.setText("Kablo seçin")
+            return
+        p = self._records.get(eid)
+        if p is not None:
+            od = p["outer_diameter_mm"]
+            self.detail_title.setText(f"{p['cable_name']}  ·  {p.display('manufacturer')}"
+                                      + (f"  ·  Ø {_num(od)} mm" if od is not None else ""))
+        self.details.setHtml(self.details_html(eid))
+
+    def clear_filters(self) -> None:
+        for w in (self.family, self.conductor, self.category, self.manufacturer):
+            w.blockSignals(True)
+            w.setCurrentIndex(0)
+            w.blockSignals(False)
+        self.only_matches.blockSignals(True)
+        self.only_matches.setChecked(False)
+        self.only_matches.blockSignals(False)
+        self.search.setText("")
+        self.apply_filter()
+
+    # ---- ekle / düzenle / sil (KabloSeç düğmeleri) ------------------------
+
+    def add_record(self, raw: dict) -> str:
+        """Yeni kayıt ekler (aynı kimlik varsa reddeder). Dönüş: kayıt kimliği."""
+        assert self.db is not None
+        from catalog.catalog_db import normalize_record
+
+        rec = normalize_record(raw)
+        if self.db.get(rec["id"]) is not None:
+            raise CatalogDataError(f"Bu kablo zaten katalogda: {rec['id']} (Düzenle'yi kullanın)")
+        eid = self.db.upsert(rec)
+        self.catalog_changed.emit()
+        return eid
+
+    def update_record(self, eid: str, raw: dict) -> str:
+        """Var olan kaydı değiştirir; kimlik aynı kalır."""
+        assert self.db is not None
+        old = self.db.get(eid)
+        if old is None:
+            raise CatalogDataError(f"Kayıt bulunamadı: {eid}")
+        rec = dict(old.data) if hasattr(old, "data") else {n: old[n] for n in FIELD_NAMES}
+        rec.update(raw)
+        rec["id"] = eid
+        new_id = self.db.upsert(rec)
+        self.catalog_changed.emit()
+        return new_id
+
+    def delete_record(self, eid: str) -> None:
+        assert self.db is not None
+        self.db.delete(eid)
+        self.catalog_changed.emit()
+
+    def _families(self) -> list[dict]:
+        return self.db.families() if self.db is not None else []
+
+    def on_add(self) -> None:
+        dlg = CatalogEntryDialog(self._families(), None, self)
+        if dlg.exec_() != QDialog.Accepted or dlg.result_record is None:
+            return
+        try:
+            eid = self.add_record(dlg.result_record)
+        except (CatalogDataError, ValueError) as exc:
+            QMessageBox.warning(self, "Ekle", str(exc))
+            return
+        self.select_id(eid)
+
+    def on_edit(self) -> None:
+        eid = self.selected_id()
+        if eid is None or self.db is None:
+            return
+        rec = self.db.get(eid)
+        if rec is None:
+            return
+        data = {n: rec[n] for n in FIELD_NAMES}
+        dlg = CatalogEntryDialog(self._families(), data, self)
+        if dlg.exec_() != QDialog.Accepted or dlg.result_record is None:
+            return
+        try:
+            self.update_record(eid, dlg.result_record)
+        except (CatalogDataError, ValueError) as exc:
+            QMessageBox.warning(self, "Düzenle", str(exc))
+            return
+        self.select_id(eid)
+
+    def on_delete(self) -> None:
+        eid = self.selected_id()
+        if eid is None or self.db is None:
+            return
+        p = self._records.get(eid)
+        name = p["cable_name"] if p is not None else eid
+        ans = QMessageBox.question(
+            self, "Sil", f"'{name}' katalogdan silinsin mi?\n\nÜretici tohum verisindense program yeniden "
+            "başlatıldığında geri gelmez; gerekirse kaynak dosyadan yeniden içe aktarın.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if ans == QMessageBox.Yes:
+            self.delete_record(eid)
+
+    def on_make_expected(self) -> None:
+        eid = self.selected_id()
+        if eid:
+            self.expected_selected.emit(eid)
 
     def _on_double_click(self, row: int, _col: int) -> None:
         eid = self._row_id(row)

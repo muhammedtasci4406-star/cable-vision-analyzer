@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SOFTWARE_NAME = "Cable Vision Analyzer"
-SOFTWARE_VERSION = "0.28.0"
+SOFTWARE_VERSION = "0.29.0"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 

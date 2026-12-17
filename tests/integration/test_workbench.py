@@ -42,18 +42,19 @@ def _open_live(qtbot, win):
     qtbot.waitUntil(lambda: win.last_result is not None, timeout=5000)
 
 
-def test_layout_docks_tabs_and_toolbar(bench):
+def test_layout_pages_tabs_and_toolbar(bench):
+    """v0.29: dock yerine KabloSeç düzeni: başlık + adım göstergesi + tam sayfa sekmeler."""
     win, _ = bench
-    assert win.dockWidgetArea(win.left_dock) == Qt.LeftDockWidgetArea
-    assert win.dockWidgetArea(win.right_dock) == Qt.RightDockWidgetArea
-    assert win.dockWidgetArea(win.bottom_dock) == Qt.BottomDockWidgetArea
+    assert list(win.page_widgets) == ["home", "measure", "analysis", "catalog", "line_sizing", "history",
+                                      "production", "settings"]
+    assert win.current_page() == "measure"
     assert [win.tabs.tabText(i) for i in range(3)] == ["Kamera", "Ölçüm", "Yapay Zekâ"]
-    assert [win.bottom_tabs.tabText(i) for i in range(5)] == [
-        "Kablo Kataloğu", "Bildirimler", "Ölçüm Geçmişi", "Yakalanan Kare", "Olay Günlüğü"]
+    assert [win.bottom_tabs.tabText(i) for i in range(win.bottom_tabs.count())] == [
+        "Ölçüm Geçmişi", "Geçmiş Grafiği", "Bildirimler", "Olay Günlüğü"]
     assert not win.act_record.isEnabled() and not win.act_capture.isEnabled()
-    win.left_dock.setFloating(True)
+    win.measure_split.setSizes([100, 1200])
     win.reset_layout()
-    assert not win.left_dock.isFloating()
+    assert win.measure_split.sizes()[0] > win.measure_split.sizes()[1]
 
 
 def test_theme_toggle_is_saved(bench):
@@ -141,7 +142,8 @@ def braid_bench(qtbot, tmp_path):
 
 def test_winding_analysis_tab_captures_and_records(qtbot, braid_bench):
     win = braid_bench
-    assert win.tabs.tabText(3) == "Analiz"
+    win.show_page("analysis")
+    assert win.current_page() == "analysis"
     win.analysis_panel.winding_button.click()            # kamera kapalı → hata, çökme yok
     assert win.banner.isVisible()
     win.project_panel.add_sample("ORGU-1")

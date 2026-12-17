@@ -134,11 +134,11 @@ def test_language_switch_roundtrip_and_english_pdf(tmp_path, win):
 
     assert win.menu_meas.title().replace("&", "") == "Ölçüm"
     n = win.set_language("en")
-    assert n > 30 and win.menu_meas.title() == "Measurement" and win.tabs.tabText(4) == "Production"
+    assert n > 30 and win.menu_meas.title() == "Measurement" and win.pages.tabText(win.pages.indexOf(win.page_widgets["production"])) == "🏭 Production"
     assert win.act_advanced.text() == "Advanced mode"
     assert load_ui_value(win.ui_settings_path, "lang", "") == "en"
     win.set_language("tr")
-    assert win.menu_meas.title() == "Ölçüm" and win.tabs.tabText(4) == "Üretim"
+    assert win.menu_meas.title() == "Ölçüm" and win.pages.tabText(win.pages.indexOf(win.page_widgets["production"])) == "🏭 Üretim"
     db = win.workspace
     sid = db.create_sample(db.ensure_default_project(), "EN-1")
     ses = db.create_session(sid)

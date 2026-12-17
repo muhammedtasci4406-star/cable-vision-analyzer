@@ -10,6 +10,14 @@ from __future__ import annotations
 LANGS = {"tr": "Türkçe", "en": "English"}
 
 EN: dict[str, str] = {
+    # v0.29 tam sayfa sekmeler ve katalog sayfası
+    "🏠 Ana Sayfa": "🏠 Home", "📷 Ölçüm": "📷 Measure", "🔬 Analiz": "🔬 Analysis", "📚 Katalog": "📚 Catalog",
+    "⚡ Hat Hesabı": "⚡ Line Sizing", "📈 Geçmiş ve Raporlar": "📈 History & Reports", "🏭 Üretim": "🏭 Production",
+    "⚙ Ayarlar": "⚙ Settings", "＋ Ekle": "＋ Add", "✎ Düzenle": "✎ Edit", "🗑 Sil": "🗑 Delete",
+    "★ Beklenen kablo yap": "★ Set as expected cable", "Süzgeçleri temizle": "Clear filters",
+    "Kayıtlı kablo": "Cables", "Kablo ailesi": "Families", "Üretici": "Manufacturer",
+    "Son ölçüme uyan": "Matching last measurement", "Tüm aileler": "All families",
+    "⇩ İçe aktar (CSV/Excel)…": "⇩ Import (CSV/Excel)…", "⇧ Dışa aktar (CSV/Excel)…": "⇧ Export (CSV/Excel)…",
     # menüler
     "Dosya": "File", "Görünüm": "View", "Kamera": "Camera", "Simülasyon": "Simulation", "Yapay Zekâ": "AI",
     "Yardım": "Help", "Ölçüm": "Measurement", "Dil / Language": "Dil / Language",

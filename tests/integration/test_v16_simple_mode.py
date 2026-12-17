@@ -37,9 +37,12 @@ def simple(qtbot, tmp_path):
 def test_default_is_simple_and_hides_advanced_parts(simple):
     win = simple
     assert win.ui_mode == UI_MODE_SIMPLE and not win.act_advanced.isChecked()
-    assert not win.left_dock.isVisible()
+    assert win.project_panel.isHidden()
     assert not win.tabs.isTabVisible(0) and win.tabs.isTabVisible(1) and not win.tabs.isTabVisible(2)
-    assert win.tabs.isTabVisible(3)                       # Analiz (sargı / kesit) basit modda da var
+    pages = win.pages
+    assert pages.isTabVisible(pages.indexOf(win.page_widgets["analysis"]))   # Analiz basit modda da var
+    assert pages.isTabVisible(pages.indexOf(win.page_widgets["catalog"]))    # v0.29: katalog her modda
+    assert pages.isTabVisible(pages.indexOf(win.page_widgets["production"]))   # GEÇ/KAL operatörde de var
     assert not win.menu_ai.menuAction().isVisible() and not win.menu_sim.menuAction().isVisible()
     assert not win.quality_box.isVisible() and not win.conformity_panel.isVisible()
     assert win.scale_box.isVisible() and win.cat_box.isVisible() and win.live_box.isVisible()
@@ -47,7 +50,7 @@ def test_default_is_simple_and_hides_advanced_parts(simple):
     assert win.act_pdf.isVisible() and not win.act_batch.isVisible()
     visible_bottom = [win.bottom_tabs.tabText(i) for i in range(win.bottom_tabs.count())
                       if win.bottom_tabs.isTabVisible(i)]
-    assert visible_bottom == ["Ölçüm Geçmişi", "Yakalanan Kare"]
+    assert visible_bottom == ["Ölçüm Geçmişi", "Geçmiş Grafiği"]
 
 
 def test_switch_to_advanced_restores_everything_and_persists(qtbot, tmp_path):
@@ -55,7 +58,7 @@ def test_switch_to_advanced_restores_everything_and_persists(qtbot, tmp_path):
     try:
         win.act_advanced.trigger()
         assert win.ui_mode == UI_MODE_ADVANCED
-        assert win.left_dock.isVisible() and win.quality_box.isVisible() and win.conformity_panel.isVisible()
+        assert not win.project_panel.isHidden() and win.quality_box.isVisible() and win.conformity_panel.isVisible()
         assert all(win.tabs.isTabVisible(i) for i in range(win.tabs.count()))
         assert all(win.bottom_tabs.isTabVisible(i) for i in range(win.bottom_tabs.count()))
         assert win.menu_ai.menuAction().isVisible() and win.act_batch.isVisible()

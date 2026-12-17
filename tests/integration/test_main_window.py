@@ -144,7 +144,7 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     assert win.live_view.roi_fraction == 0.9
     assert "mm ölçek" in win.catalog_label.text() or "ölçek yok" in win.catalog_label.text()
     assert win.catalog_panel._match == {}
-    assert win.bottom_tabs.tabText(0) == "Kablo Kataloğu"
+    assert "Katalog" in win.pages.tabText(win.pages.indexOf(win.page_widgets["catalog"]))   # v0.29 tam sayfa
 
     # Hızlı ölçek: bandın gerçek çapı 10,3 mm kabul edilsin
     win.ref_spin.setValue(10.3)
@@ -175,7 +175,7 @@ def test_live_analysis_ui_scale_and_catalog(qtbot, window):
     # ayrı bildirim mekanizması: uyumsuzluk ve kesit görüntüsü yok uyarıları
     codes = {r["code"] for r in win.notifications.history()}
     assert {"NO_SECTION", "EXPECTED_INCONSISTENT", "ESTIMATED_SCALE"} <= codes
-    assert "Bildirimler" in win.bottom_tabs.tabText(1)
+    assert any("Bildirimler" in win.bottom_tabs.tabText(i) for i in range(win.bottom_tabs.count()))
     win.expected_combo.setCurrentIndex(nym)
     qtbot.waitUntil(lambda: "UYGUN —" in win.catalog_label.text() or "SINIRDA" in win.catalog_label.text(),
                     timeout=3000)

@@ -241,9 +241,12 @@ def test_go_to_page_navigates_and_never_fakes_planned(qtbot, window, monkeypatch
     win.set_ui_mode("basit")
     assert win.go_to_page("live") == "VAR"
     assert win.ui_mode == "gelismis" and win.tabs.currentIndex() == 0
-    assert win.go_to_page("history") == "VAR" and win.bottom_tabs.currentIndex() == 2
-    assert win.go_to_page("quality") == "VAR" and win.tabs.currentIndex() == 4
-    idx = win.tabs.currentIndex()
-    assert win.go_to_page("dashboard") == "PLANLI"          # v0.19: manuel ölçüm artık KISMI (Faz 2)
-    assert win.tabs.currentIndex() == idx and shown and "henüz yok" in shown[-1][1]
+    assert win.current_page() == "measure"
+    assert win.go_to_page("history") == "VAR" and win.current_page() == "history"
+    assert win.bottom_tabs.currentWidget() is win.history_panel
+    assert win.go_to_page("quality") == "VAR" and win.current_page() == "production"
+    assert win.go_to_page("dashboard") == "VAR" and win.current_page() == "home"   # v0.29: Ana Sayfa var
+    assert win.go_to_page("settings") == "VAR" and win.current_page() == "settings"
+    assert win.go_to_page("catalog") == "VAR" and win.current_page() == "catalog"
+    assert not shown
     assert len(win.page_actions) == 14

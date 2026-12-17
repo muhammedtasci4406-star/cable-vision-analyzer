@@ -92,6 +92,18 @@ paketler **sabit sürümlerle** (`requirements-lock.txt`) yüklenir; program hat
 ve varsa yerel çökme kaydı (`logs\cokme_kaydi.log`) ekrana yazılır. `BASLAT.bat --fake-camera` kamerasız açar,
 `BASLAT.bat --onar` sanal ortamı silip baştan kurar. Kurulum ayrıntısı `logs\kurulum.log` dosyasındadır.
 
+### v0.29 (Sade arayüz: tam sayfa sekmeler)
+
+Ana pencere artık tek ekrana sıkışmış paneller yerine **tam sayfa sekmelerden** oluşur: 🏠 Ana Sayfa, 📷 Ölçüm,
+🔬 Analiz, 📚 Katalog, ⚡ Hat Hesabı, 📈 Geçmiş ve Raporlar, 🏭 Üretim, ⚙ Ayarlar. Tasarım önceki KabloSeç
+uygulamasından alındı (üst başlık, turkuaz çizgi, koyu lacivert tema). Üstteki **adım göstergesi**
+(1 Kamera → 2 Ölçek → 3 Ölçüm → 4 Kayıt / Rapor) sıradaki işi yazar. **Ana Sayfa**'da durum kartları ve
+"Kablo çapını ölç" gibi tek tıkla iş kutucukları vardır; "Kablo çapını ölç" kamerayı tarar, açar ve canlı
+analizi başlatır. **Katalog** sayfası KabloSeç düzenindedir: özet kartları, arama + aile / iletken / kategori /
+üretici süzgeçleri, **＋ Ekle / ✎ Düzenle / 🗑 Sil**, sade tablo ve sağda ayrıntı kartı. Elle eklenen kayıtta
+ölçü varsa üretici, belge ve veri kaynağı zorunludur. **Ayarlar** sayfası menülere dağılmış ayarları (tema, dil,
+mod, kalibrasyon, kullanıcı, rapor şablonu, kamera) tek yerde toplar. Ayrıntı: `docs/V029_SADE_ARAYUZ.md`.
+
 ### v0.28 (Tahmini kablo ve genişletilmiş katalog)
 
 Canlı çap ölçümünde ölçülen dış çapa uyan kablo artık ekranda yazılır: görüntüde sarı çerçevenin altında

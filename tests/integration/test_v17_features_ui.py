@@ -46,7 +46,8 @@ def _last_data(win):
 
 def test_two_direction_attached_to_next_record(qtbot, live):
     win = live
-    assert win.tabs.tabText(4) == "Üretim" and win.tabs.isTabVisible(4)
+    i = win.pages.indexOf(win.page_widgets["production"])
+    assert win.pages.tabText(i) == "🏭 Üretim" and win.pages.isTabVisible(i)
     win.two_dir_button.click()
     assert "90°" in win.two_dir_button.text()
     win.two_dir_button.click()

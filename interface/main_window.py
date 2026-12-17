@@ -1,11 +1,13 @@
 """Ana pencere: mühendislik çalışma tezgâhı.
 
-Yerleşim (QDockWidget, kullanıcı taşıyabilir; "Yerleşimi sıfırla" ile geri gelir):
+Yerleşim (v0.29, kullanıcının önceki KabloSeç arayüzü gibi): üst başlık + turkuaz çizgi + adım göstergesi
+(1 Kamera → 2 Ölçek → 3 Ölçüm → 4 Kayıt) ve tam sayfa sekmeler:
 
-* **Sol — Çalışma alanı:** Proje → Numune → Oturum ağacı, referans ölçümler, numune özeti.
-* **Orta — Canlı görüntü:** bindirmeli (overlay) kamera görüntüsü ve uyarı bandı.
-* **Sağ — Kontrol:** Kamera | Ölçüm (canlı çap, ölçek, katalog) | Yapay zekâ.
-* **Alt — Veri:** Katalog | Bildirimler | Ölçüm geçmişi | Yakalanan kare | Olay günlüğü.
+* **Ana Sayfa:** durum kartları, "ne yapmak istiyorsunuz?" kutucukları, 4 adımlık kılavuz.
+* **Ölçüm:** canlı görüntü (çap + tahmini kablo) | Kamera / Ölçüm / Yapay Zekâ sekmeleri.
+* **Analiz:** sargı / uç kesit / baskı analizi | yakalanan kare.
+* **Katalog**, **Hat Hesabı**, **Geçmiş ve Raporlar** (çalışma alanı + geçmiş + grafik + bildirim + günlük),
+  **Üretim** (gelişmiş), **Ayarlar**.
 * Araç çubuğu, menü ve durum çubuğu (durum, etkin numune, ölçek, AI, kare boyutu, FPS).
 
 Pencere yalnızca ``CameraController`` ile konuşur; algoritma içermez.
@@ -26,7 +28,6 @@ from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
-    QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QGridLayout,
@@ -40,6 +41,7 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QSpinBox,
     QStyle,
     QTableWidget,
@@ -166,7 +168,6 @@ class MainWindow(QMainWindow):
         self._load_model_assignment()
 
         self.setWindowTitle(f"{SOFTWARE_NAME} {SOFTWARE_VERSION} — Mühendislik Çalışma Alanı")
-        self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks | QMainWindow.AllowNestedDocks)
         self._build_ui()
         self._build_actions()
         self._connect_controller()
@@ -259,7 +260,7 @@ class MainWindow(QMainWindow):
         self.analysis_panel.catalog_provider = lambda: self.catalog
         self.analysis_panel.expected_cores_provider = self._expected_cores
         self.analysis_panel.analysis_finished.connect(self._on_analysis_finished)
-        self.tabs.addTab(_scroll(self.analysis_panel), "Analiz")
+        # v0.29: Analiz ve Üretim kendi tam sayfalarında (sağ panelde yalnızca Kamera / Ölçüm / Yapay Zekâ)
         # v0.17: üretim modu (GEÇ / KAL)
         from interface.production_panel import ProductionPanel
         self.production_panel = ProductionPanel()
@@ -267,7 +268,6 @@ class MainWindow(QMainWindow):
         self.production_panel.gate_provider = self.calibration_gate
         self.production_panel.record_requested.connect(self._auto_record)
         self.production_panel.log.connect(lambda t: self.log_event(t))
-        self.tabs.addTab(_scroll(self.production_panel), "Üretim")
         self.tabs.setMinimumWidth(430)
 
         # --- orta: canlı görüntü
@@ -281,10 +281,9 @@ class MainWindow(QMainWindow):
         center = QWidget()
         cv = QVBoxLayout(center)
         cv.setContentsMargins(4, 4, 4, 4)
-        cv.addWidget(self.banner)
         cv.addWidget(self.live_view, 1)
         cv.addWidget(self.readout_label)
-        self.setCentralWidget(center)
+        self.live_center = center
 
         # --- alt: veri sekmeleri
         self.capture_view = ImageView("Henüz görüntü yakalanmadı", smooth=True)
@@ -310,9 +309,7 @@ class MainWindow(QMainWindow):
         self.history_panel.branding_provider = self.report_header        # v0.17 kurumsal şablon
         self.history_panel.operator_provider = self.current_operator
         self.history_panel.lang_provider = lambda: getattr(self, "lang", "tr")
-        self.bottom_tabs = QTabWidget()
-        self.bottom_tabs.addTab(self.catalog_panel, "Kablo Kataloğu")
-        self.bottom_tabs.addTab(self.notification_panel, "Bildirimler")
+        self.bottom_tabs = QTabWidget()            # v0.29: "Geçmiş ve Raporlar" sayfasının iç sekmeleri
         self.bottom_tabs.addTab(self.history_panel, "Ölçüm Geçmişi")
         # v0.23 (Faz 6): geçmiş grafiği + Excel (yalnız dosya veritabanında; sorgular arka planda)
         self.trend_panel = None
@@ -325,10 +322,11 @@ class MainWindow(QMainWindow):
             self.trend_panel.version = SOFTWARE_VERSION
             self.trend_panel.excel_written.connect(lambda p: self.log_event(f"Excel raporu yazıldı: {p}"))
             self.trend_panel.excel_written.connect(lambda p: self.workspace.log("EXCEL_RAPORU", Path(p).name))
-        self.bottom_tabs.addTab(cap_page, "Yakalanan Kare")
-        self.bottom_tabs.addTab(self.log_view, "Olay Günlüğü")
         if self.trend_panel is not None:
             self.bottom_tabs.addTab(self.trend_panel, "Geçmiş Grafiği")
+        self.bottom_tabs.addTab(self.notification_panel, "Bildirimler")
+        self.bottom_tabs.addTab(self.log_view, "Olay Günlüğü")
+        self.capture_page = cap_page
         self.bottom_tabs.currentChanged.connect(self._on_bottom_tab)
 
         # --- sol: çalışma alanı
@@ -339,10 +337,7 @@ class MainWindow(QMainWindow):
         if self.trend_panel is not None:
             self.project_panel.data_changed.connect(self.trend_panel.reload_samples)
 
-        self.left_dock = self._dock("Çalışma Alanı", "dock_workspace", self.project_panel)
-        self.right_dock = self._dock("Kontrol", "dock_control", self.tabs)
-        self.bottom_dock = self._dock("Veri", "dock_data", self.bottom_tabs)
-        self.reset_layout()
+        self._build_pages()
 
         # --- durum çubuğu
         self.state_label = QLabel()
@@ -392,24 +387,146 @@ class MainWindow(QMainWindow):
         self.camera_settings.profile_delete_requested.connect(self.delete_camera_profile)
         self._reload_profiles()
 
-    def _dock(self, title: str, name: str, widget: QWidget) -> QDockWidget:
-        d = QDockWidget(title, self)
-        d.setObjectName(name)
-        d.setWidget(widget)
-        d.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
-                      | QDockWidget.DockWidgetClosable)
-        return d
+    # ------------------------------------------------ v0.29: KabloSeç tarzı tam sayfa sekmeler
+
+    PAGE_TITLES = (("home", "🏠 Ana Sayfa"), ("measure", "📷 Ölçüm"), ("analysis", "🔬 Analiz"),
+                   ("catalog", "📚 Katalog"), ("line_sizing", "⚡ Hat Hesabı"), ("history", "📈 Geçmiş ve Raporlar"),
+                   ("production", "🏭 Üretim"), ("settings", "⚙ Ayarlar"))
+
+    def _build_pages(self) -> None:
+        """Başlık + turkuaz çizgi + adım göstergesi + tam sayfa sekmeler (önceki KabloSeç arayüzü gibi)."""
+        from interface.line_sizing_window import LineSizingWindow
+        from interface.shell import DashboardPage, SettingsPage, StepIndicator, make_accent_line
+
+        root = QWidget()
+        rl = QVBoxLayout(root)
+        rl.setContentsMargins(10, 6, 10, 6)
+        rl.setSpacing(6)
+        header = QWidget()
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(4, 0, 4, 0)
+        tcol = QVBoxLayout()
+        tcol.setSpacing(0)
+        title = QLabel(SOFTWARE_NAME)
+        title.setObjectName("title")
+        subtitle = QLabel(f"v{SOFTWARE_VERSION} · Kamera ile kablo çapı, tahmini kablo, katalog ve hat hesabı")
+        subtitle.setObjectName("subtitle")
+        tcol.addWidget(title)
+        tcol.addWidget(subtitle)
+        hl.addLayout(tcol)
+        hl.addStretch(1)
+        self.header_user = QLabel("👤 —")
+        self.header_settings = QPushButton("⚙ Ayarlar")
+        self.header_settings.setObjectName("ghost")
+        self.header_settings.clicked.connect(lambda: self.show_page("settings"))
+        hl.addWidget(self.header_user)
+        hl.addWidget(self.header_settings)
+        rl.addWidget(header)
+        rl.addWidget(make_accent_line())
+        self.step_indicator = StepIndicator(["1 Kamera", "2 Ölçek", "3 Ölçüm", "4 Kayıt / Rapor"])
+        rl.addWidget(self.step_indicator)
+        rl.addWidget(self.banner)
+
+        self.pages = QTabWidget()
+        self.pages.setObjectName("mainPages")
+        self.pages.setDocumentMode(False)
+        tab_font = self.pages.tabBar().font()
+        tab_font.setPointSizeF(tab_font.pointSizeF() + 1.5)
+        self.pages.tabBar().setFont(tab_font)          # QSS font-size sekme genişliğini bozuyor (Qt)
+        self.pages.tabBar().setElideMode(Qt.ElideNone)
+        self.page_widgets: dict[str, QWidget] = {}
+
+        self.dashboard = DashboardPage(self)
+        measure = QSplitter(Qt.Horizontal)
+        measure.addWidget(self.live_center)
+        measure.addWidget(self.tabs)
+        measure.setStretchFactor(0, 3)
+        measure.setStretchFactor(1, 2)
+        measure.setSizes([900, 470])
+        self.measure_split = measure
+        analysis = QSplitter(Qt.Horizontal)
+        analysis.addWidget(_scroll(self.analysis_panel))
+        analysis.addWidget(self.capture_page)
+        analysis.setSizes([460, 900])
+        self.line_sizing_window = LineSizingWindow(self, Path(self.config.paths.results_dir))
+        self.line_sizing_window.setWindowFlags(Qt.Widget)
+        self.line_sizing_window.calculated.connect(lambda r: self.log_event("Hat hesabı: " + r.summary_tr))
+        history = QSplitter(Qt.Horizontal)
+        history.addWidget(self.project_panel)
+        history.addWidget(self.bottom_tabs)
+        history.setSizes([300, 1100])
+        self.history_split = history
+        self.settings_page = SettingsPage(self)
+        widgets = {"home": _scroll(self.dashboard), "measure": measure, "analysis": analysis,
+                   "catalog": self.catalog_panel, "line_sizing": self.line_sizing_window, "history": history,
+                   "production": _scroll(self.production_panel), "settings": _scroll(self.settings_page)}
+        for key, text in self.PAGE_TITLES:
+            self.page_widgets[key] = widgets[key]
+            self.pages.addTab(widgets[key], text)
+        self.pages.currentChanged.connect(self._on_page_changed)
+        rl.addWidget(self.pages, 1)
+        self.setCentralWidget(root)
+        self.pages.setCurrentWidget(self.page_widgets["measure"])
+
+    def show_page(self, key: str, control_tab: int | None = None) -> None:
+        w = self.page_widgets[key]
+        if not self.pages.isTabVisible(self.pages.indexOf(w)):
+            self.set_ui_mode(UI_MODE_ADVANCED)
+        self.pages.setCurrentWidget(w)
+        if control_tab is not None:
+            if not self.tabs.isTabVisible(control_tab):
+                self.set_ui_mode(UI_MODE_ADVANCED)
+            self.tabs.setCurrentIndex(control_tab)
+
+    def current_page(self) -> str:
+        w = self.pages.currentWidget()
+        return next((k for k, v in self.page_widgets.items() if v is w), "")
+
+    def _on_page_changed(self, _i: int) -> None:
+        key = self.current_page()
+        if key == "home":
+            self.dashboard.refresh()
+        elif key == "settings":
+            self.settings_page.refresh()
+
+    def start_measuring(self) -> None:
+        """Ana Sayfa → "Kablo çapını ölç": Ölçüm sayfası, kamera açık değilse açar, canlı analizi başlatır."""
+        self.show_page("measure", control_tab=1)
+        if self.state == UiState.OPEN:
+            self.live_check.setChecked(True)
+            return
+        if self.camera_combo.count() == 0:
+            self.on_scan()
+        else:
+            self.on_open()
+        self._live_after_open = True
+
+    def update_steps(self) -> None:
+        """Adım göstergesi: kamera açık / ölçek var / mm ölçüm var / bu oturumda kayıt yapıldı."""
+        if not hasattr(self, "step_indicator"):
+            return
+        done = set()
+        if self.state == UiState.OPEN:
+            done.add(0)
+        if self.scale is not None or self.calibration_record is not None:
+            done.add(1)
+        r = self.last_result
+        if r is not None and r.diameter_mm.value is not None and self.live_check.isChecked():
+            done.add(2)
+        if self.last_measurement_id is not None:
+            done.add(3)
+        hints = {0: "Kamerayı seçip Aç'a basın.",
+                 1: "mm için ölçek alın: çapı bilinen pim + 'Ölçeği bu referansla al' ya da Kalibrasyon.",
+                 2: "Canlı analizi açın (F5) ve kabloyu sarı çerçeveye koyun.",
+                 3: "Ölçümü kaydedin (Ctrl+M); rapor Geçmiş ve Raporlar sayfasında."}
+        nxt = next((i for i in range(4) if i not in done), None)
+        self.step_indicator.set_state(done, "Sıradaki: " + hints[nxt] if nxt is not None else
+                                      "Hazır. PDF/Excel rapor için Geçmiş ve Raporlar sayfasına geçin.")
 
     def reset_layout(self) -> None:
-        for d, area in ((self.left_dock, Qt.LeftDockWidgetArea), (self.right_dock, Qt.RightDockWidgetArea),
-                        (self.bottom_dock, Qt.BottomDockWidgetArea)):
-            d.setFloating(False)
-            self.addDockWidget(area, d)
-            d.show()
-        if getattr(self, "ui_mode", UI_MODE_ADVANCED) == UI_MODE_SIMPLE:
-            self.left_dock.hide()
-        self.resizeDocks([self.left_dock, self.right_dock], [280, 470], Qt.Horizontal)
-        self.resizeDocks([self.bottom_dock], [300], Qt.Vertical)
+        """Bölme oranlarını varsayılana döndürür (eski 'Yerleşim' komutu)."""
+        self.measure_split.setSizes([900, 470])
+        self.history_split.setSizes([300, 1100])
 
     def _build_actions(self) -> None:
         S = QStyle
@@ -542,8 +659,6 @@ class MainWindow(QMainWindow):
             m_view.addAction(a)
             self.theme_actions[t] = a
         m_view.addSeparator()
-        for d in (self.left_dock, self.right_dock, self.bottom_dock):
-            m_view.addAction(d.toggleViewAction())
         m_view.addAction(self.act_layout)
         m_lang = m_view.addMenu("Dil / Language")
         lgrp = QActionGroup(self)
@@ -603,19 +718,17 @@ class MainWindow(QMainWindow):
                   self._scale_note, self._tol_label, self.tol_spin, self._cat_hint, self._cat_note,
                   self.conformity_panel, self.diameter_label):
             w.setVisible(adv)
-        # alt panel: basit modda yalnızca geçmiş ve yakalanan kare
+        # Geçmiş ve Raporlar: basit modda yalnızca geçmiş ve geçmiş grafiği; çalışma alanı ağacı gizli
+        simple_ok = (self.history_panel, self.trend_panel)
         for i in range(self.bottom_tabs.count()):
-            w = self.bottom_tabs.widget(i)
-            self.bottom_tabs.setTabVisible(i, adv or w in (self.history_panel,) or i == 3)
-        if not adv and self.bottom_tabs.currentWidget() not in (self.history_panel,) \
-                and self.bottom_tabs.currentIndex() != 3:
+            self.bottom_tabs.setTabVisible(i, adv or self.bottom_tabs.widget(i) in simple_ok)
+        if not adv and self.bottom_tabs.currentWidget() not in simple_ok:
             self.bottom_tabs.setCurrentWidget(self.history_panel)
-        self.left_dock.setVisible(adv)
-        self.bottom_dock.setMaximumHeight(16777215 if adv else 230)
-        self.left_dock.toggleViewAction().setVisible(adv)
+        self.project_panel.setVisible(adv)
+        if hasattr(self, "settings_page"):
+            self.settings_page.refresh()
         for w in (self.undistort_status, self.ai_status_label, self.ai_time_label, self.size_label, self.sample_status):
             w.setVisible(adv)
-        QTimer.singleShot(0, lambda: self.resizeDocks([self.bottom_dock], [300 if adv else 200], Qt.Vertical))
         self._update_record_enabled()
         if save:
             save_ui_value(self.ui_settings_path, "ui_mode", mode)
@@ -624,14 +737,15 @@ class MainWindow(QMainWindow):
 
     def _quick_help(self) -> None:
         QMessageBox.information(self, "Hızlı başlangıç", (
-            "1. Araç çubuğundan kamerayı seçin ve Aç'a basın.\n"
-            "2. Canlı analiz'i açın; kabloyu sarı çerçeveye koyun. Gerekirse görüntüde kabloya tıklayın.\n"
+            "Üstteki sekmeler programın sayfalarıdır; adım göstergesi sıradaki işi söyler.\n\n"
+            "1. 📷 Ölçüm: kamerayı seçip Aç'a basın (Ana Sayfa'daki 'Kablo çapını ölç' bunu tek tıkla yapar).\n"
+            "2. Canlı analizi açın (F5); kabloyu sarı çerçeveye koyun. Gerekirse görüntüde kabloya tıklayın.\n"
             "3. mm için: Ölçüm sekmesinde çapı bilinen bir pimle ölçek alın veya Kalibrasyon sihirbazını "
             "kullanın. Ölçek yoksa değerler piksel olarak gösterilir.\n"
-            "4. Ölçümü kaydet: sonuç ve görüntü kaydedilir (basit modda numune otomatik açılır).\n"
-            "5. PDF rapor: kaydedilen ölçümlerden rapor oluşturur.\n\n"
-            "Sargı ve uç kesit analizi Analiz sekmesindedir. Katalog, yapay zekâ, simülasyon ve tüm ayarlar "
-            "için Gelişmiş mod'u açın (Ctrl+G)."))
+            "4. Ölçümü kaydedin (Ctrl+M). Tahmini kablo ölçümün altında yazar.\n"
+            "5. 📈 Geçmiş ve Raporlar: kayıtlar, grafik, PDF/Excel rapor.\n\n"
+            "🔬 Analiz: sargı ve uç kesit · 📚 Katalog: ara, süz, ekle/düzenle/sil · ⚡ Hat Hesabı: kablo kesiti · "
+            "⚙ Ayarlar: tema, dil, mod, kalibrasyon, kullanıcı. Yapay zekâ ve üretim için Gelişmiş mod (Ctrl+G)."))
 
     def _sync_live_action(self, on: bool) -> None:
         if self.act_live.isChecked() != on:
@@ -1084,6 +1198,7 @@ class MainWindow(QMainWindow):
         mid = self.workspace.add_measurement(session_id, live, cc,
                                              str(path) if path else None)
         self.last_measurement_id = mid
+        self.update_steps()
         self.project_panel.reload()
         self.history_panel.reload()
         mm = (live.get("diameter_mm") or {}).get("value")
@@ -1110,7 +1225,7 @@ class MainWindow(QMainWindow):
             return
         self.capture_view.show_frame(img)
         self.capture_info.setText(f"Kayıtlı ölçüm görüntüsü: {path}")
-        self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
+        self.show_page("analysis")           # v0.29: yakalanan/kayıtlı kare Analiz sayfasında
 
     QUALITY_COLORS = {"İYİ": "#2e7d32", "UYARI": "#b26a00", "KÖTÜ": "#c62828"}
 
@@ -1185,6 +1300,8 @@ class MainWindow(QMainWindow):
         self.workspace.current_user = name
         from workspace.project_db import ROLES
         self.user_status.setText(f"Kullanıcı: {name} ({ROLES.get(role, role)})" if name else "Kullanıcı: —")
+        if hasattr(self, "header_user"):
+            self.header_user.setText(f"👤 {name} ({ROLES.get(role, role)})" if name else "👤 —")
         op = role == "operator"
         self.act_advanced.setEnabled(not op)
         self.mode_button.setEnabled(not op)
@@ -1211,17 +1328,9 @@ class MainWindow(QMainWindow):
         return dlg
 
     def open_line_sizing(self):
-        """v0.26: hat hesabı penceresi (ayrı sekmeler). Ölçüm akışından bağımsızdır."""
-        from interface.line_sizing_window import LineSizingWindow
-
-        win = getattr(self, "line_sizing_window", None)
-        if win is None:
-            win = LineSizingWindow(self)
-            win.calculated.connect(lambda r: self.log_event("Hat hesabı: " + r.summary_tr))
-            self.line_sizing_window = win
-        win.show()
-        win.raise_()
-        return win
+        """v0.26: hat hesabı (ayrı sekmeler). v0.29: ana pencerede kendi sayfasında."""
+        self.show_page("line_sizing")
+        return self.line_sizing_window
 
     def open_spc(self):
         from interface.spc_dialog import SpcDialog
@@ -1456,6 +1565,7 @@ class MainWindow(QMainWindow):
         self.calibration_validity = validity
         self.calibration_record = rec
         self.scale = rec.to_scale()
+        self.update_steps()
         self.controller.set_scale(self.scale)
         self._apply_undistorter()
         self.clear_scale_button.setEnabled(True)
@@ -1490,6 +1600,7 @@ class MainWindow(QMainWindow):
             self.scale_label.setText("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
             self.scale_status.setText("Ölçek: yok")
         self._apply_undistorter()
+        self.update_steps()
         if self.calibration_dialog is not None:
             self.calibration_dialog.set_active(None)
         if had:
@@ -1553,7 +1664,6 @@ class MainWindow(QMainWindow):
         self.capture_view.show_frame(image)
         self.capture_info.setText(text)
         self._update_catalog_check()          # v0.16.1: uç kesitteki damar sayısı katalog süzmesine girer
-        self.bottom_tabs.setCurrentIndex(self.bottom_tabs.indexOf(self.capture_view.parentWidget()))
 
     def on_verifier_changed(self, model, threshold: float) -> None:
         self.controller.set_verifier(model, threshold)
@@ -1617,6 +1727,7 @@ class MainWindow(QMainWindow):
             self.act_rescan.setEnabled(is_open)
             self.act_label.setEnabled(self.captured_frame is not None)
         self._update_record_enabled()
+        self.update_steps()
         text = {
             UiState.IDLE: "Kamera kapalı",
             UiState.BUSY: "İşlem sürüyor…",
@@ -1732,6 +1843,8 @@ class MainWindow(QMainWindow):
                 "warning",
             )
         self._set_state(UiState.IDLE)
+        if cameras and getattr(self, "_live_after_open", False) and self.state != UiState.OPEN:
+            self.on_open()
 
     def on_opened(self, info: CameraInfo, props: CameraProperties) -> None:
         self._set_state(UiState.OPEN)
@@ -1740,6 +1853,9 @@ class MainWindow(QMainWindow):
         for w in props.warnings:
             self.log_event(f"Uyarı: {w}")
         self.on_properties(props)
+        if getattr(self, "_live_after_open", False):
+            self._live_after_open = False
+            self.live_check.setChecked(True)
         prof, self._pending_profile = self._pending_profile, None
         if prof is not None:
             if (info.index, info.backend) != (prof.camera_index, prof.backend):
@@ -1811,6 +1927,7 @@ class MainWindow(QMainWindow):
         if not self.live_check.isChecked():
             return
         self.last_result = result
+        self.update_steps()
         self.live_view.overlay = result
         self.diameter_label.setText(diameter_text(result))
         self.readout_label.setText(diameter_text(result))
@@ -1955,8 +2072,7 @@ class MainWindow(QMainWindow):
         i = self.expected_combo.findData(entry_id)
         if i >= 0:
             self.expected_combo.setCurrentIndex(i)
-            self.tabs.setCurrentIndex(1)
-            self.right_dock.raise_()
+            self.show_page("measure", control_tab=1)
 
     def on_add_to_dataset(self):
         """Yakalanan kareyi AI önerileriyle (onaysız) veri setine ekler; arayüzde etiketleme penceresi kullanılır."""
@@ -1978,6 +2094,7 @@ class MainWindow(QMainWindow):
             return
         ref = self.ref_spin.value()
         self.scale = ScaleCalibration.from_reference(ref, r.diameter_px.value, r.kind)
+        self.update_steps()
         self.controller.set_scale(self.scale)
         self.clear_scale_button.setEnabled(True)
         self.scale_label.setText(
@@ -1994,6 +2111,7 @@ class MainWindow(QMainWindow):
             self.clear_calibration("kullanıcı ölçeği sildi")
             return
         self.scale = None
+        self.update_steps()
         self.controller.set_scale(None)
         self.clear_scale_button.setEnabled(False)
         self.scale_label.setText("Ölçek yok — çap yalnızca piksel olarak gösterilir.")
@@ -2280,13 +2398,12 @@ class MainWindow(QMainWindow):
             self.set_ui_mode(UI_MODE_ADVANCED)
         kind, _, arg = page.target.partition(":")
         if kind == "tab":
-            self.right_dock.show()
-            self.right_dock.raise_()
-            self.tabs.setCurrentIndex(int(arg))
-        elif kind == "bottom":
-            self.bottom_dock.show()
-            self.bottom_dock.raise_()
-            self.bottom_tabs.setCurrentIndex(int(arg))
+            self.show_page("measure", control_tab=int(arg))
+        elif kind == "page":
+            pkey, _, sub = arg.partition("/")
+            self.show_page(pkey)
+            if sub:
+                self.bottom_tabs.setCurrentWidget(getattr(self, sub))
         elif kind == "call":
             getattr(self, arg)()
         if page.status == STATUS_PARTIAL:
@@ -2294,9 +2411,8 @@ class MainWindow(QMainWindow):
         return page.status
 
     def show_settings_help(self) -> None:
-        from interface.navigation import PAGE_BY_KEY
-        self.log_event("Ayarlar: " + PAGE_BY_KEY["settings"].missing_tr)
-        QMessageBox.information(self, "Ayarlar", PAGE_BY_KEY["settings"].missing_tr)
+        """Eski menü komutu: artık Ayarlar sayfasını açar."""
+        self.show_page("settings")
 
     def _reload_profiles(self) -> None:
         try:
@@ -2374,9 +2490,7 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         if not getattr(self, "_first_shown", False):
             self._first_shown = True
-            adv = getattr(self, "ui_mode", UI_MODE_ADVANCED) == UI_MODE_ADVANCED
-            QTimer.singleShot(0, lambda: self.resizeDocks([self.bottom_dock], [300 if adv else 190],
-                                                          Qt.Vertical))
+            self.update_steps()
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt API)
         self.log_event("Uygulama kapanıyor, kamera bırakılıyor…")

@@ -80,7 +80,7 @@ def window(qtbot, tmp_path):
 def test_main_window_has_history_tab_and_excel_menu(window):
     win = window
     tabs = [win.bottom_tabs.tabText(i) for i in range(win.bottom_tabs.count())]
-    assert "Geçmiş Grafiği" in tabs and tabs[-1] == "Geçmiş Grafiği"
+    assert tabs[:2] == ["Ölçüm Geçmişi", "Geçmiş Grafiği"]     # v0.29: Geçmiş ve Raporlar sayfası
     actions = [a.text() for m in win.menuBar().actions() if m.menu() for a in m.menu().actions()]
     assert "Excel raporu…" in actions
     assert win.trend_panel.db_path == str(win.workspace.path)
