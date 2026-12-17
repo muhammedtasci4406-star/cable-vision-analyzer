@@ -1,0 +1,22 @@
+{
+ "title_tr": "Kurulum için en küçük bükülme yarıçapı kuralları (R = n × D, D = kablo dış çapı)",
+ "note_tr": "Bükülme yarıçapı üreticinin ürün föyünde verilir; aynı tip için üreticiler farklı değer verebilir (ör. tek damarlı NYY: HES 12×D, genel kural 15×D). Föy değeri her zaman önceliklidir. IEC 60502-1/-2 kurulum bükülme yarıçapı vermez (yalnız tip deneyi bükme çapı); bu yüzden bu tablo standart değeri değil, kaynaklı üretici kurallarıdır.",
+ "rules": [
+  {"id": "HES_NYY", "families": ["NYY", "YVV"], "cores": "ANY", "factor": 12,
+   "source": "HES Kablo ürün föyü 131.pdf (0.6/1 kV PVC izoleli tek ve çok damarlı, NYY/YVV): 'Minimum bükülme yarıçapı: 12 x D'",
+   "url": "https://www.hes.com.tr/assets/doc/urunler-pdf/131.pdf", "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI"},
+  {"id": "LAPP_N2XH_1", "families": ["N2XH"], "cores": "SINGLE", "factor": 15,
+   "source": "Lapp Kablo N2XH ürün sayfası: tek damar 15 x dış çap", "url": "https://lappkablo.lappgroup.com/ueruenler/katalog/guec-ve-kontrol-kablolari/bina-kurulumu/vde-standart-kablolari/n2xh.html",
+   "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI (arama özeti)"},
+  {"id": "LAPP_N2XH_N", "families": ["N2XH"], "cores": "MULTI", "factor": 12,
+   "source": "Lapp Kablo N2XH ürün sayfası: çok damarlı 12 x dış çap", "url": "https://lappkablo.lappgroup.com/ueruenler/katalog/guec-ve-kontrol-kablolari/bina-kurulumu/vde-standart-kablolari/n2xh.html",
+   "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI (arama özeti)"},
+  {"id": "GENEL_TEK", "families": ["*LV_POWER"], "cores": "SINGLE", "factor": 15,
+   "source": "Öznur Kablo ürün kataloğu döşeme kuralı: tüm tek damarlı kablolar 15 D", "url": "https://www.oznurkablo.com.tr/upl/oznur-kablo.pdf",
+   "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI (arama özeti)"},
+  {"id": "GENEL_COK", "families": ["*LV_POWER"], "cores": "MULTI", "factor": 12,
+   "source": "Öznur Kablo ürün kataloğu döşeme kuralı: çok damarlı kablolar 0.6/1 kV'a kadar 12 D", "url": "https://www.oznurkablo.com.tr/upl/oznur-kablo.pdf",
+   "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI (arama özeti)"}
+ ],
+ "lv_power_families": ["NYY", "YVV", "N2XY", "NAYY", "NA2XY", "NYCY", "NYCWY", "N2XH", "NHXMH", "N2XCY", "NAYCY", "NYRY", "NYFGY", "NYBY", "N2XFGY", "N2XRY", "NA2XRY", "NA2XFGY", "NA2XBY", "NAYRY", "NAYFGY", "NAYBY", "NA2XCY", "N2XFGH", "NA2XH", "NHXMH FE180", "N2XSY", "NYM"]
+}

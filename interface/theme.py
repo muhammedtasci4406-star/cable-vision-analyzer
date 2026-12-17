@@ -89,6 +89,9 @@ QToolButton:checked {{ background: {c['highlight']}; color: {c['on_accent']}; }}
 QSplitter::handle {{ background: {c['border']}; }}
 QLabel[role="muted"] {{ color: {c['muted']}; font-size: 11px; }}
 QLabel[role="value"] {{ font-size: 22px; font-weight: bold; }}
+QLabel[role="section"] {{ color: {c['accent']}; font-size: 14px; font-weight: bold; padding: 2px 4px;
+                          border-bottom: 2px solid {c['accent']}; }}
+#resultColumn {{ background: {c['panel']}; }}
 QStatusBar {{ background: {c['panel']}; color: {c['muted']}; border-top: 1px solid {c['border']}; }}
 QStatusBar QLabel {{ padding: 0 8px; border-left: 1px solid {c['border']}; }}
 """

@@ -9,7 +9,7 @@
  "status": "KAYNAKTAN_AKTARILDI",
  "verification": "Resmî standart metniyle karşılaştırılmadı; kaynak sayfadaki değerler aynen aktarıldı.",
  "notes": [
-  "%33 üzerinde kesit nötr akımına göre seçilir; bu program o durumu hesaplamaz (VERİ YOK)."
+  "%33 üzerinde kesit nötr akımına göre seçilir; bu durum '8. Topraklama ve Kabul' sekmesinde (line_sizing/advanced.py, earth_fault.json) hesaplanır."
  ],
  "bands": [
   {

@@ -116,24 +116,35 @@ def read_print(image: np.ndarray, catalog=None, engine=None) -> PrintReadResult:
         warnings.append("Kablo bandı bulunamadı; tüm görüntü okundu")
     # Denemeler: (yön, ön işlem). Ham görüntü önce: kontrast artırma boşlukları yutabiliyor.
     best = None
-    for flip in (False, True):
-        for enhance in (False, True):
-            if best is not None and best[0][0] >= 4:
-                break          # dört ana alan (üretici, aile, yapı, gerilim) bulundu
-            img = cv2.rotate(crop, cv2.ROTATE_180) if flip else crop
-            lines = engine(_pad(_enhance(img) if enhance else img))
-            # soldan sağa sırala (kutu varsa)
-            if lines and lines[0][2] is not None:
-                lines = sorted(lines, key=lambda l: min(p[0] for p in l[2]))
-            text = " ".join(l[0] for l in lines if l[0].strip())
-            conf = float(np.mean([l[1] for l in lines])) if lines else 0.0
-            info = parse_print(text)
-            key = (info.found_fields, len(text) > 0)
-            if best is None or key > best[0]:
-                best = (key, info, conf, flip)
-    (_, info, conf, flip) = best
+    # v0.31: bant bulunduysa yüzeyi düz şeride açılmış hali de denenir (kenarlara sıkışan harfler)
+    sources = [("duz", crop)]
+    if ang is not None:
+        from ocr.unwrap import unwrap_band
+        try:
+            sources.append(("acilmis", unwrap_band(crop)))
+        except ValueError:
+            pass
+    trials = [(src, img0, flip, enhance) for src, img0 in sources for flip in (False, True)
+              for enhance in (False, True)]
+    for src, img0, flip, enhance in trials:
+        if best is not None and best[0][0] >= 4:
+            break          # dört ana alan (üretici, aile, yapı, gerilim) bulundu
+        img = cv2.rotate(img0, cv2.ROTATE_180) if flip else img0
+        lines = engine(_pad(_enhance(img) if enhance else img))
+        # soldan sağa sırala (kutu varsa)
+        if lines and lines[0][2] is not None:
+            lines = sorted(lines, key=lambda l: min(p[0] for p in l[2]))
+        text = " ".join(l[0] for l in lines if l[0].strip())
+        conf = float(np.mean([l[1] for l in lines])) if lines else 0.0
+        info = parse_print(text)
+        key = (info.found_fields, len(text) > 0)
+        if best is None or key > best[0]:
+            best = (key, info, conf, flip, src)
+    (_, info, conf, flip, src) = best
     if flip:
         warnings.append("Baskı ters yönde okundu (180°)")
+    if src == "acilmis":
+        warnings.append("Baskı silindir yüzeyi düz şeride açılarak okundu")
     if not info.raw_text:
         warnings.append("Görüntüde okunabilir yazı bulunamadı (kabartma/aşınmış baskı, odak veya ışık)")
     matches = match_print(info, catalog) if catalog is not None else ()

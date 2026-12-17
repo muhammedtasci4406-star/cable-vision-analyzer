@@ -108,6 +108,7 @@ class LineInput:
     has_neutral: bool = True             # 3F devrede nötr var mı (en düşük kısa devre faz-nötr olur)
     ik_ka: float | None = None           # hat başındaki beklenen en büyük kısa devre akımı
     clearing_time_s: float | None = None # koruma açma süresi
+    let_through_i2t_a2s: float | None = None  # v0.30: koruma cihazının geçirdiği I²t (A²s, üretici eğrisinden)
     label: str = ""
     cable_type: str | None = None        # kablo tipi kimliği/kodu (NYY, N2XH, H07RN-F …); None = genel IEC hesabı
     cores: int | None = None             # çok damarlı kablonun damar sayısı (bazı tablolarda sütunu belirler)
@@ -182,6 +183,8 @@ class LineInput:
             pos("ik", self.ik_ka, "Kısa devre akımı")
         if self.clearing_time_s is not None:
             pos("t", self.clearing_time_s, "Açma süresi")
+        if self.let_through_i2t_a2s is not None:
+            pos("i2t", self.let_through_i2t_a2s, "Geçirilen I²t")
 
 
 @dataclass
@@ -480,8 +483,20 @@ def _protection_checks(inp: LineInput, ev: SectionEvaluation, tables: LineTables
 def _short_circuit_checks(inp: LineInput, ev: SectionEvaluation, tables: LineTables, r20: Lookup,
                           ct: CableType | None = None) -> None:
     S = ev.section_mm2
+    # v0.30: akım sınırlayıcı cihazın (MCB, gG sigorta) üretici eğrisinden geçirdiği I²t biliniyorsa
+    # IEC 60364-4-43 434.5.2: k²S² ≥ I²t → S ≥ √(I²t)/k (sabit açma süresi varsayımından daha gerçekçi)
+    if inp.let_through_i2t_a2s is not None:
+        k = tables.k_short_circuit(inp.material, inp.insulation, S, ct.k_sc if ct else "AUTO")
+        if k.value is None:
+            ev.checks.append(Check("Kısa devre ısıl dayanımı", CheckStatus.NO_DATA, k.note))
+        else:
+            ev.sc_min_section_mm2 = math.sqrt(inp.let_through_i2t_a2s) / k.value
+            ok = S >= ev.sc_min_section_mm2
+            ev.checks.append(Check("Kısa devre ısıl dayanımı", CheckStatus.PASS if ok else CheckStatus.FAIL,
+                                   f"S ≥ √(I²t)/k = √{inp.let_through_i2t_a2s:g}/{k.value:g} = "
+                                   f"{ev.sc_min_section_mm2:.2f} mm² (I²t cihaz eğrisinden)"))
     # ısıl dayanım (hat başındaki en büyük kısa devre)
-    if inp.ik_ka is None or inp.clearing_time_s is None:
+    elif inp.ik_ka is None or inp.clearing_time_s is None:
         ev.checks.append(Check("Kısa devre ısıl dayanımı", CheckStatus.NOT_CHECKED,
                                "Ik ve açma süresi girilmedi", mandatory=False))
     else:

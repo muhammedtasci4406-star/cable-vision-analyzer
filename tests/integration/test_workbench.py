@@ -52,9 +52,14 @@ def test_layout_pages_tabs_and_toolbar(bench):
     assert [win.bottom_tabs.tabText(i) for i in range(win.bottom_tabs.count())] == [
         "Ölçüm Geçmişi", "Geçmiş Grafiği", "Bildirimler", "Olay Günlüğü"]
     assert not win.act_record.isEnabled() and not win.act_capture.isEnabled()
-    win.measure_split.setSizes([100, 1200])
+    # v0.32: Ölçüm sayfası üç sütun: kontroller | canlı görüntü | sonuçlar
+    assert win.measure_split.count() == 3
+    assert win.measure_split.widget(0) is win.tabs and win.measure_split.widget(1) is win.live_center
+    assert win.result_column.isAncestorOf(win.est_box) and win.result_column.isAncestorOf(win.conformity_panel)
+    win.measure_split.setSizes([1200, 100, 100])
     win.reset_layout()
-    assert win.measure_split.sizes()[0] > win.measure_split.sizes()[1]
+    sizes = win.measure_split.sizes()
+    assert sizes[1] > sizes[0] and sizes[1] > sizes[2]
 
 
 def test_theme_toggle_is_saved(bench):

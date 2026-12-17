@@ -10,7 +10,8 @@ def test_window_has_separate_tabs(qtbot):
     qtbot.addWidget(w)
     names = [w.tabs.tabText(i) for i in range(w.tabs.count())]
     assert names == ["1. Hat Bilgileri", "2. Kesit Seçimi", "3. Gerilim Düşümü", "4. Akım Kapasitesi",
-                     "5. Koruma ve Kısa Devre", "6. Kaynak Tablolar"]
+                     "5. Koruma ve Kısa Devre", "6. Kaynak Tablolar", "7. Tesisat",
+                     "8. Topraklama ve Kabul"]
     assert w.src_table.rowCount() >= 10
 
 

@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFormLayout,
     QFileDialog,
     QGridLayout,
     QGroupBox,
@@ -438,11 +439,15 @@ class MainWindow(QMainWindow):
 
         self.dashboard = DashboardPage(self)
         measure = QSplitter(Qt.Horizontal)
-        measure.addWidget(self.live_center)
-        measure.addWidget(self.tabs)
-        measure.setStretchFactor(0, 3)
-        measure.setStretchFactor(1, 2)
-        measure.setSizes([900, 470])
+        measure.addWidget(self.tabs)                     # sol: kamera, ölçek, ölçüm ayarları
+        measure.addWidget(self.live_center)              # orta: canlı görüntü
+        result_scroll = _scroll(self.result_column)       # sağ: sonuçlar (v0.32)
+        result_scroll.setMinimumWidth(min(470, self.result_column.minimumSizeHint().width() + 24))
+        measure.addWidget(result_scroll)
+        measure.setStretchFactor(0, 2)
+        measure.setStretchFactor(1, 4)
+        measure.setStretchFactor(2, 2)
+        measure.setSizes([360, 660, 470])
         self.measure_split = measure
         analysis = QSplitter(Qt.Horizontal)
         analysis.addWidget(_scroll(self.analysis_panel))
@@ -525,7 +530,7 @@ class MainWindow(QMainWindow):
 
     def reset_layout(self) -> None:
         """Bölme oranlarını varsayılana döndürür (eski 'Yerleşim' komutu)."""
-        self.measure_split.setSizes([900, 470])
+        self.measure_split.setSizes([360, 660, 470])
         self.history_split.setSizes([300, 1100])
 
     def _build_actions(self) -> None:
@@ -716,7 +721,7 @@ class MainWindow(QMainWindow):
                   self.scan_info, self._objects_label, self.objects_list, self.detail_label,
                   self.learn_bg_button, self.clear_bg_button, self.clear_seed_button, self.quality_box,
                   self._scale_note, self._tol_label, self.tol_spin, self._cat_hint, self._cat_note,
-                  self.conformity_panel, self.diameter_label):
+                  self.conformity_panel, self.diameter_label, self.vblock_box):
             w.setVisible(adv)
         # Geçmiş ve Raporlar: basit modda yalnızca geçmiş ve geçmiş grafiği; çalışma alanı ağacı gizli
         simple_ok = (self.history_panel, self.trend_panel)
@@ -908,6 +913,44 @@ class MainWindow(QMainWindow):
         self.calib_button.setToolTip("Mercek düzeltmesi (satranç tahtası) + pim regresyonu D = a·px + b")
         self.calib_button.clicked.connect(lambda: self.open_calibration())
         sg.addWidget(self.calib_button, 4, 0, 1, 2)
+        # v0.30: V-blok eksen kayması düzeltmesi (calibration/vblock.py)
+        self.vblock_box = QGroupBox("V-blok eksen kayması düzeltmesi")
+        self.vblock_box.setCheckable(True)
+        self.vblock_box.setChecked(False)
+        vf = QFormLayout(self.vblock_box)
+        self.vb_angle = QDoubleSpinBox()
+        self.vb_angle.setRange(30, 150)
+        self.vb_angle.setValue(90)
+        self.vb_angle.setSuffix("°")
+        self.vb_view = QComboBox()
+        self.vb_view.addItem("Kamera V'nin ağzına üstten bakıyor", "TOP")
+        self.vb_view.addItem("Kamera yandan bakıyor (düzeltme gerekmez)", "SIDE")
+        self.vb_z0 = QDoubleSpinBox()
+        self.vb_z0.setRange(0, 5000)
+        self.vb_z0.setSpecialValueText("girilmedi")
+        self.vb_z0.setSuffix(" mm")
+        self.vb_zu = QDoubleSpinBox()
+        self.vb_zu.setRange(0, 100)
+        self.vb_zu.setDecimals(1)
+        self.vb_zu.setSpecialValueText("bilinmiyor")
+        self.vb_zu.setSuffix(" mm")
+        self.vb_ref = QDoubleSpinBox()
+        self.vb_ref.setRange(0, 100)
+        self.vb_ref.setDecimals(3)
+        self.vb_ref.setSpecialValueText("ölçekten")
+        self.vb_ref.setSuffix(" mm")
+        vf.addRow("V açısı:", self.vb_angle)
+        vf.addRow("Kamera yönü:", self.vb_view)
+        vf.addRow("Kamera → pim ekseni Z0:", self.vb_z0)
+        vf.addRow("Z0 belirsizliği (k=1):", self.vb_zu)
+        vf.addRow("Referans pim çapı:", self.vb_ref)
+        vf.addRow(_muted("Δz = (D − D_pim)/2 · 1/sin(θ/2); 90° V-blokta Δr·√2. Farklı çaplı pimlerle aynı V-blokta "
+                         "alınmış pim regresyonunda etki zaten dahildir, iki kez uygulanmaz."))
+        self.vblock_box.toggled.connect(lambda _: self._send_scale())
+        for w in (self.vb_angle, self.vb_z0, self.vb_zu, self.vb_ref):
+            w.valueChanged.connect(lambda _: self._send_scale())
+        self.vb_view.currentIndexChanged.connect(lambda _: self._send_scale())
+        sg.addWidget(self.vblock_box, 5, 0, 1, 2)
 
         # --- katalog
         self.expected_combo = QComboBox()
@@ -976,21 +1019,41 @@ class MainWindow(QMainWindow):
         eg.addWidget(self.est_detail, 1, 0, 1, 2)
         eg.addWidget(QLabel("Aile süzgeci:"), 2, 0)
         eg.addWidget(self.family_filter_combo, 2, 1)
+        # v0.30: tesisat özeti (rakor + bükülme yarıçapı) ve hat hesabına aktarım
+        self.install_label = QLabel("")
+        self.install_label.setWordWrap(True)
+        self.install_label.setProperty("role", "muted")
+        self.send_line_button = QPushButton("⚡ Hat hesabına gönder")
+        self.send_line_button.setToolTip("Tahmini kablonun ailesi, damar sayısı, iletkeni ve ölçülen çap Hat Hesabı "
+                                         "sayfasına aktarılır (kesit katalog tahminidir).")
+        self.send_line_button.setEnabled(False)
+        self.send_line_button.clicked.connect(self.send_to_line_sizing)
+        eg.addWidget(self.install_label, 3, 0, 1, 2)
+        eg.addWidget(self.send_line_button, 4, 0, 1, 2)
         self.est_box = est_box
         self.live_box, self.quality_box, self.scale_box, self.cat_box = live_box, quality_box, scale_box, cat_box
         tab = QWidget()
         v = QVBoxLayout(tab)
         v.addWidget(live_box)
-        v.addWidget(est_box)          # v0.28: tahmini kablo ölçümün hemen altında
-        v.addWidget(cat_box)          # v0.16.1: uygun kablolar ölçümün hemen altında
         v.addWidget(scale_box)
         v.addWidget(quality_box)
+        v.addStretch(1)
         self.conformity_panel = ConformityPanel()
         self.conformity_panel.on_log = self.log_event
         self.conformity_panel.gate_provider = self.calibration_gate
         self.conformity_panel.rules_provider = self.qc_rules
-        v.addWidget(self.conformity_panel)
-        v.addStretch(1)
+        # v0.32: Ölçüm sayfası üç sütun (sol: kamera/ölçek, orta: canlı görüntü, sağ: sonuçlar)
+        self.result_column = QWidget()
+        self.result_column.setObjectName("resultColumn")
+        rc = QVBoxLayout(self.result_column)
+        rc.setContentsMargins(4, 4, 4, 4)
+        rc_title = QLabel("Sonuçlar")
+        rc_title.setProperty("role", "section")
+        rc.addWidget(rc_title)
+        rc.addWidget(self.conformity_panel)     # GEÇ / KAL en üstte
+        rc.addWidget(est_box)                   # v0.28: tahmini kablo + v0.30 rakor/bükme
+        rc.addWidget(cat_box)                   # uygun katalog kayıtları
+        rc.addStretch(1)
 
         self.live_check.toggled.connect(self.on_live_toggled)
         self.roi_combo.currentIndexChanged.connect(self.on_roi_changed)
@@ -1566,7 +1629,7 @@ class MainWindow(QMainWindow):
         self.calibration_record = rec
         self.scale = rec.to_scale()
         self.update_steps()
-        self.controller.set_scale(self.scale)
+        self._send_scale()
         self._apply_undistorter()
         self.clear_scale_button.setEnabled(True)
         self.scale_label.setText(
@@ -2095,7 +2158,7 @@ class MainWindow(QMainWindow):
         ref = self.ref_spin.value()
         self.scale = ScaleCalibration.from_reference(ref, r.diameter_px.value, r.kind)
         self.update_steps()
-        self.controller.set_scale(self.scale)
+        self._send_scale()
         self.clear_scale_button.setEnabled(True)
         self.scale_label.setText(
             f"Ölçek: {format_number(self.scale.mm_per_px * 1000, 2)} µm/px "
@@ -2105,6 +2168,62 @@ class MainWindow(QMainWindow):
         )
         self.scale_status.setText(f"Ölçek: {format_number(self.scale.mm_per_px * 1000, 2)} µm/px (TAHMİNİ)")
         self.log_event(f"Hızlı ölçek alındı: {self.scale.calibration_id}, {self.scale.mm_per_px:.6f} mm/px")
+
+    def vblock_geometry(self):
+        """Arayüzdeki V-blok ayarları (kapalıysa None)."""
+        if not hasattr(self, "vblock_box") or not self.vblock_box.isChecked():
+            return None
+        from calibration.vblock import VBlockGeometry
+        ref = self.vb_ref.value() or (self.scale.reference_mm if self.scale is not None else None)
+        return VBlockGeometry(self.vb_angle.value(), self.vb_view.currentData(), self.vb_z0.value() or None,
+                              ref, self.vb_zu.value() or None)
+
+    def effective_scale(self):
+        """Denetleyiciye gönderilen ölçek: V-blok ayarı açıksa ``extras['vblock']`` eklenir."""
+        if self.scale is None:
+            return None
+        geom = self.vblock_geometry()
+        extras = dict(self.scale.extras or {})
+        if geom is None:
+            if "vblock" not in extras:
+                return self.scale
+            extras.pop("vblock")
+        else:
+            extras["vblock"] = geom.as_dict()
+        from dataclasses import replace as _replace
+        return _replace(self.scale, extras=extras)
+
+    def _send_scale(self) -> None:
+        try:
+            eff = self.effective_scale()
+        except ValueError as exc:
+            self.on_error("VBLOCK", str(exc))
+            eff = self.scale
+        self.controller.set_scale(eff)
+
+    def measured_cable(self):
+        """v0.30: son tahminden hat hesabına aktarılacak kablo (line_sizing.transfer.MeasuredCable) ya da None."""
+        from line_sizing.transfer import MATERIAL_FROM_TR, MeasuredCable
+        est = self.last_estimate
+        if est is None or est.best is None:
+            return None
+        b = est.best
+        mat = None
+        if self.catalog_db is not None and b.entry_ids:
+            rec = self.catalog_db.get(b.entry_ids[0])
+            mat = MATERIAL_FROM_TR.get(rec["conductor_material"]) if rec is not None else None
+        return MeasuredCable(b.family, b.core_count, mat, b.cross_section_mm2, est.measured_mm, b.title,
+                             est.status.value, est.n_types)
+
+    def send_to_line_sizing(self):
+        mc = self.measured_cable()
+        if mc is None:
+            self.on_error("NO_ESTIMATE", "Hat hesabına göndermek için önce mm ölçekle ölçüp tahmini kablo alın.")
+            return None
+        self.line_sizing_window.apply_measured(mc)
+        self.show_page("line_sizing")
+        self.log_event(f"Hat hesabına aktarıldı: {mc.title} (ölçülen {mc.outer_d_mm})")
+        return mc
 
     def on_clear_scale(self) -> None:
         if self.calibration_record is not None:
@@ -2191,6 +2310,33 @@ class MainWindow(QMainWindow):
         if self.est_title.styleSheet() != style:
             self.est_title.setStyleSheet(style)
         self.live_view.estimate_text = title
+        self._update_install_summary(est)
+
+    def _update_install_summary(self, est) -> None:
+        """v0.30: ölçülen çapa göre rakor ve bükülme yarıçapı özeti (installation.calc)."""
+        self.send_line_button.setEnabled(est.best is not None)
+        d = est.measured_mm
+        if d is None:
+            self.install_label.setText("")
+            return
+        from installation.calc import bending_radius, select_gland
+        try:
+            g = select_gland(d)
+            b = bending_radius(d, est.best.family if est.best else None, est.best.core_count if est.best else None)
+        except ValueError:
+            self.install_label.setText("")
+            return
+        gl = f"Rakor: {g.best.text_tr()}" if g.best else "Rakor: tabloda uygun metrik rakor yok"
+        bl = (f"En küçük bükülme yarıçapı: {b.radius_mm:.0f} mm ({b.note})" if b.radius_mm is not None
+              else f"Bükülme yarıçapı: {b.note}")
+        text = gl + "\n" + bl
+        if est.best is not None:
+            from catalog.conductor_class import conductor_class
+            ccl = conductor_class(est.best.title, None)
+            if ccl.classes:
+                text += "\n" + ccl.text_tr()
+        if self.install_label.text() != text:
+            self.install_label.setText(text)
 
     def _section_core_count(self) -> int | None:
         """Yakalanan karede yapılan uç kesit analizinin damar sayısı (yoksa None)."""

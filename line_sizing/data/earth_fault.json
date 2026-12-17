@@ -1,0 +1,95 @@
+{
+ "table_id": "41.1/54/6.1",
+ "title_tr": "Dolaylı temasa karşı koruma, koruma iletkeni, harmonikli nötr ve kabul testi sınırları",
+ "standard_ref": "IEC 60364-4-41 Tablo 41.1, 411.4.4, 411.5.3; IEC 60364-5-54; IEC 60364-5-52 Ek E; IEC 60364-6 Tablo 6.1; IEC 61008-1",
+ "source_url": "https://www.electrical-installation.org/enwiki/Sizing_of_protective_earthing_conductor",
+ "source_urls": [
+  "https://www.electrical-installation.org/enwiki/Sizing_of_protective_earthing_conductor",
+  "https://www.electrical-installation.org/enwiki/Sizing_the_neutral_conductor"
+ ],
+ "accessed": "2026-12-17",
+ "status": "KAYNAKTAN_AKTARILDI",
+ "verification": "Resmî standart metniyle tam karşılaştırılmadı; değerler kaynak sayfalardan ve standart önizlemelerinden aktarıldı. Doğrulanamayan satırlar (ör. U0 > 400 V, TT dağıtım devresi süresi) bilerek eklenmedi.",
+ "disconnection_times_s": {
+  "note": "AC, son devreler. Yalnızca doğrulanan satırlar.",
+  "rows": [
+   {
+    "u0_min": 120,
+    "u0_max": 230,
+    "TN": 0.4,
+    "TT": 0.2
+   },
+   {
+    "u0_min": 230,
+    "u0_max": 400,
+    "TN": 0.2,
+    "TT": 0.07
+   }
+  ],
+  "tn_distribution_s": 5.0
+ },
+ "tt_touch_voltage_limit_v": 50.0,
+ "pe_section_rule": {
+  "note": "PE, faz iletkeniyle aynı malzemeden. Sph ≤ 16 → Sph; 16 < Sph ≤ 35 → 16; Sph > 35 → Sph/2 (en yakın standart kesite yukarı).",
+  "upto": 16,
+  "mid_max": 35,
+  "mid_value": 16
+ },
+ "neutral_harmonic": {
+  "note": "IEC 60364-5-52 Ek E (EIG 'Sizing the neutral conductor'). %0–33: faz akımına göre; %33 üstü: nötr akımına göre, IN = 3·(h3/100)·IB.",
+  "bands": [
+   {
+    "max_pct": 15,
+    "factor": 1.0,
+    "basis": "FAZ"
+   },
+   {
+    "max_pct": 33,
+    "factor": 0.86,
+    "basis": "FAZ"
+   },
+   {
+    "max_pct": 45,
+    "factor": 0.86,
+    "basis": "NOTR"
+   },
+   {
+    "max_pct": 100,
+    "factor": 1.0,
+    "basis": "NOTR"
+   }
+  ]
+ },
+ "insulation_resistance": {
+  "note": "IEC 60364-6 Tablo 6.1 (yeni tesis, devre başına).",
+  "rows": [
+   {
+    "circuit": "SELV/PELV",
+    "test_v": 250,
+    "min_mohm": 0.5
+   },
+   {
+    "circuit": "≤ 500 V (FELV dahil)",
+    "test_v": 500,
+    "min_mohm": 1.0
+   },
+   {
+    "circuit": "> 500 V",
+    "test_v": 1000,
+    "min_mohm": 1.0
+   }
+  ]
+ },
+ "rcd_trip_ms": {
+  "note": "IEC 61008-1 / 61009-1 genel tip (gecikmesiz) RCD için en uzun açma süreleri.",
+  "x1": 300,
+  "x2": 150,
+  "x5": 40
+ },
+ "source_names": [
+  "Schneider Electric EIG wiki: Sizing of protective earthing conductor; Sizing the neutral conductor",
+  "IEC 60364-4-41:2005 önizlemesi (iTeh), Tablo 41.1 ve 411.5.3",
+  "IEC 60364-6 önizlemesi (iTeh), Tablo 6.1",
+  "IEC 61008-1 açma süreleri: üretici teknik notları (ABB) ile çapraz kontrol"
+ ]
+}

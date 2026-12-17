@@ -119,6 +119,12 @@ class LineSizingWindow(QMainWindow):
         self.tabs.addTab(self._build_ampacity_tab(), "4. Akım Kapasitesi")
         self.tabs.addTab(self._build_protection_tab(), "5. Koruma ve Kısa Devre")
         self.tabs.addTab(self._build_sources_tab(), "6. Kaynak Tablolar")
+        from interface.installation_panel import InstallationPanel
+        self.installation_panel = InstallationPanel()
+        self.tabs.addTab(_scroll(self.installation_panel), "7. Tesisat")      # v0.30
+        from interface.earthing_panel import EarthingPanel
+        self.earthing_panel = EarthingPanel(results_dir, line_window=self)
+        self.tabs.addTab(_scroll(self.earthing_panel), "8. Topraklama ve Kabul")   # v0.32
         self.setCentralWidget(self.tabs)
         self._on_type_changed()
         self._on_system_changed()
@@ -126,9 +132,66 @@ class LineSizingWindow(QMainWindow):
         self._on_limit_preset()
 
     # ------------------------------------------------------------ 1. girdiler
+    def apply_measured(self, mc) -> None:
+        """v0.30: kamerayla ölçülen ve katalogdan tahmin edilen kabloyu forma aktarır (line_sizing.transfer)."""
+        from line_sizing.transfer import match_cable_type
+
+        self.measured_cable = mc
+        tid = match_cable_type(self.types, mc.family)
+        if tid is not None:
+            self.type_combo.setCurrentIndex(max(self.type_combo.findData(tid), 0))
+        if mc.cores:
+            self.cores_spin.setValue(mc.cores)
+        if mc.material and self.material_combo.isEnabled():
+            i = self.material_combo.findData(mc.material)
+            if i >= 0:
+                self.material_combo.setCurrentIndex(i)
+        d = f"{mc.outer_d_mm:.2f} mm".replace(".", ",") if mc.outer_d_mm else "—"
+        sec = f"{mc.section_mm2:g} mm²".replace(".", ",") if mc.section_mm2 else "VERİ YOK"
+        typ = self.type_combo.currentText() if tid else "eşleşen hat hesabı tipi yok (genel IEC hesabı)"
+        self.measured_label.setText(
+            f"<b>{mc.title or mc.family or '—'}</b> · ölçülen dış çap {d} · katalogdaki kesit {sec} · tip: {typ}"
+            + "".join(f"<br>⚠ {w}" for w in mc.warnings()))
+        self.r20_label.setText("")
+        self.measured_box.setVisible(True)
+        self.installation_panel.set_measured(mc.outer_d_mm, None, mc.family, mc.cores, apply=True)
+        self.tabs.setCurrentIndex(0)
+
+    def check_r20(self):
+        from line_sizing.transfer import section_from_r20
+
+        mc = self.measured_cable
+        try:
+            r = float(self.r20_edit.text().replace(",", "."))
+            res = section_from_r20(self.tables, self.material_combo.currentData() or "CU", r,
+                                   mc.section_mm2 if mc else None)
+        except ValueError as exc:
+            self.r20_label.setText(f"Geçersiz direnç: {exc}")
+            return None
+        self.r20_label.setText(res.note)
+        return res
+
     def _build_input_tab(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
+        # v0.30: ölçümden aktarım bandı (gizli; apply_measured ile görünür)
+        self.measured_box = QGroupBox("Kameradan aktarılan kablo")
+        mb = QFormLayout(self.measured_box)
+        self.measured_label = QLabel()
+        self.measured_label.setWordWrap(True)
+        self.r20_edit = QLineEdit()
+        self.r20_edit.setPlaceholderText("ör. 7,2 (isteğe bağlı, mikroohmmetreyle ölçülen)")
+        self.r20_button = QPushButton("Kesiti dirençle denetle (IEC 60228)")
+        self.r20_button.clicked.connect(self.check_r20)
+        self.r20_label = QLabel()
+        self.r20_label.setWordWrap(True)
+        mb.addRow(self.measured_label)
+        mb.addRow("Ölçülen 20 °C DC direnç (Ω/km):", self.r20_edit)
+        mb.addRow("", self.r20_button)
+        mb.addRow(self.r20_label)
+        self.measured_box.setVisible(False)
+        self.measured_cable = None
+        v.addWidget(self.measured_box)
         g_line = QGroupBox("Hat ve yük")
         f = QFormLayout(g_line)
         self.label_edit = QLineEdit()
@@ -269,6 +332,8 @@ class LineSizingWindow(QMainWindow):
         self.ik_edit.setPlaceholderText("Ik (kA), hat başında")
         self.t_edit = QLineEdit()
         self.t_edit.setPlaceholderText("t (s), açma süresi")
+        self.i2t_edit = QLineEdit()
+        self.i2t_edit.setPlaceholderText("I²t (A²s), cihaz föyünden; girilirse Ik·t yerine kullanılır")
         f4.addRow("Koruma cihazı:", self.device_combo)
         f4.addRow("Anma akımı In (A):", self.in_edit)
         f4.addRow("MCB eğrisi:", self.curve_combo)
@@ -276,6 +341,7 @@ class LineSizingWindow(QMainWindow):
         f4.addRow("Sigorta Ia (A):", self.ia_edit)
         f4.addRow("Hat başı kısa devre Ik (kA):", self.ik_edit)
         f4.addRow("Açma süresi t (s):", self.t_edit)
+        f4.addRow("Geçirilen enerji I²t (A²s):", self.i2t_edit)
 
         self.calc_button = QPushButton("Hesapla")
         self.calc_button.setDefault(True)
@@ -614,7 +680,7 @@ class LineSizingWindow(QMainWindow):
             cb_im_a=_opt_float(self.im_edit) if dev == DEVICE_CB else None,
             fuse_ia_a=_opt_float(self.ia_edit) if dev == DEVICE_FUSE else None,
             has_neutral=self.neutral_check.isChecked(), ik_ka=_opt_float(self.ik_edit),
-            clearing_time_s=_opt_float(self.t_edit))
+            clearing_time_s=_opt_float(self.t_edit), let_through_i2t_a2s=_opt_float(self.i2t_edit))
 
     def calculate(self) -> SizingResult | None:
         try:

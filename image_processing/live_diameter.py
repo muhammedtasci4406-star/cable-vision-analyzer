@@ -463,6 +463,13 @@ def to_mm(d_px: MeasuredValue, scale: ScaleCalibration | None, kind: ShapeKind,
         notes += [n for n in du.notes if n.startswith(("Belirsizlik", "Baskın"))]
     else:
         value, u, extra = scale.convert(d_px.value, d_px.std_uncertainty)
+        vb = (scale.extras or {}).get("vblock")
+        if vb and kind.value == "SIDE":          # v0.30: V-blok eksen kayması (hızlı ölçekte de)
+            from calibration.vblock import VBlockGeometry, correct_diameter
+
+            corr = correct_diameter(value, VBlockGeometry.from_dict(vb))
+            value = corr.value_mm
+            extra = list(extra) + [corr.note]
     if extra:
         notes += extra
         # kalibrasyon aralığı dışı (ekstrapolasyon) / düzlem tahtası bölgesi dışı → düşük güven

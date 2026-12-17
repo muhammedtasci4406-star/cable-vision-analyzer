@@ -299,3 +299,19 @@ isteğe bağlı rapidocr-onnxruntime 1.2.3 + onnxruntime 1.29. v0.16: `requireme
 sürümleriyle (numpy 2.2.6, opencv-python-headless 5.1.0.95, PyQt5 5.15.11, onnxruntime 1.22.1) test takımı
 Python 3.11'de de çalıştırıldı; bu sürümlerin Windows (win_amd64) paketleri Python 3.11/3.12/3.13 için mevcut.
 Windows üzerinde henüz test edilmedi.
+
+## v0.30–v0.32 (17.12.2026): Teknik analiz görevleri
+
+- **Ölçüm sayfası üç sütun:** solda kamera/ölçek/ölçüm ayarları, ortada canlı görüntü, sağda sonuçlar
+  (kalite kararı, tahmini kablo, rakor ve bükülme özeti, uygun katalog kayıtları).
+- **V-blok düzeltmesi:** kablo çapı değişince ekseni kameraya yaklaşır; üstten bakan kamerada ölçek buna göre
+  düzeltilir (Ölçek kutusu, gelişmiş mod).
+- **Ölçümden hat hesabına:** tahmini kablonun ailesi, damar sayısı, iletkeni ve çapı tek tuşla Hat Hesabı'na
+  aktarılır; kesit katalog tahmini olduğu için IEC 60228 uyarısı ve isteğe bağlı R20 kontrolü vardır.
+- **Hat Hesabı → 7. Tesisat:** kablo rakoru (EN 62444 metrik) ve pano deliği, en küçük bükülme yarıçapı,
+  boru/kanal doluluk oranı.
+- **Hat Hesabı → 8. Topraklama ve Kabul:** TN'de Zs kontrolü ve en uzun hat, TT'de RA·IΔn ≤ 50 V, PE kesiti,
+  harmonikli nötr, kullanıcı fiyatlarıyla ekonomik kesit, IEC 60364-6 kabul testi kayıtları (SQLite).
+- **Kesit analizi:** HD 308 damar renk kodu (3G/3X…), 6 noktalı yalıtım kalınlığı, iletken sınıfı ve yüksük notu,
+  silindirik baskı için şerit açma ile OCR.
+- Kısa doğrulama tablosu: `docs/V030_V032_PDF_GOREVLERI.md`.

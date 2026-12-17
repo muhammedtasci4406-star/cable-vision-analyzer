@@ -9,6 +9,7 @@ olcek              A      pim regresyonu parametre kovaryansı (sertifika belirs
 mercek             B      iç kalibrasyonun yeniden izdüşüm RMS'i × ölçek (düzeltilmiş görüntüde kalan bozulma)
 perspektif         B      yalnız yan görünüş ve kamera mesafesi biliniyorsa: silindir teğet büyümesi sınırı/√3
 konum              A      V-blok/konum tekrarlanabilirliği (ayrı tekrar deneyinden); yoksa HESAPLANMADI
+vblok              B      v0.30: V-blok eksen kayması düzeltmesi açıksa kamera uzaklığı Z0 belirsizliğinin etkisi
 =================  =====  ==============================================================================
 
 Hesaplanmayan bileşen bütçeye 0 olarak GİRMEZ; ``missing`` listesinde ve ölçüm notunda görünür. Sonuç
@@ -83,9 +84,19 @@ def diameter_uncertainty(d_px: float, u_px: float | None, scale, view: str,
             b.set("perspektif", None)
     pos = extras.get("position_u_mm")
     b.set("konum", None if pos is None else float(pos))
+    vb = extras.get("vblock")
+    if vb and view == "SIDE":
+        from calibration.vblock import VBlockGeometry, correct_diameter
+
+        ref = tuple(scale.regression.get("ref_mm", ())) if scale.regression else ()
+        corr = correct_diameter(value, VBlockGeometry.from_dict(vb), ref)
+        notes.append(corr.note)
+        if corr.applied:
+            value = corr.value_mm
+            b.set("vblok", corr.u_mm)
     if b.missing:
         names = {"olcek": "ölçek", "kenar": "kenar", "mercek": "mercek bozulması", "perspektif": "perspektif",
-                 "konum": "konum tekrarlanabilirliği"}
+                 "konum": "konum tekrarlanabilirliği", "vblok": "V-blok kamera uzaklığı"}
         notes.append("Belirsizlik bütçesi eksik (hesaplanmadı): " + ", ".join(names.get(m, m) for m in b.missing))
     dom = b.dominant()
     if dom is not None:

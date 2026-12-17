@@ -119,6 +119,28 @@ class CrossSectionResult:
     core_count_status: MeasurementStatus = MeasurementStatus.NOT_ATTEMPTED
     sheath: dict | None = None                    # Faz 5: dış kılıf kalınlığı (RingThickness.as_dict())
 
+    # ---- v0.31: HD 308 renk kodu, altı noktalı kalınlık, iletken sınıfı (türetilmiş; ek ölçüm yapmaz)
+    @property
+    def core_code(self):
+        from cross_section.core_code import core_code
+        return core_code([c.color for c in self.cores]) if self.cores else None
+
+    def six_points(self) -> dict:
+        from cross_section.six_point import from_ring_dict
+        out = {"cores": [], "sheath": None}
+        for c in self.cores:
+            sp = from_ring_dict(c.insulation)
+            out["cores"].append(sp.as_dict() if sp is not None else None)
+        sp = from_ring_dict(self.sheath)
+        out["sheath"] = sp.as_dict() if sp is not None else None
+        return out
+
+    def conductor_class(self, designation: str | None = None):
+        from catalog.conductor_class import conductor_class
+        kinds = [c.conductor_structure.get("kind") for c in self.cores if c.conductor_structure]
+        kind = kinds[0] if kinds and all(k == kinds[0] for k in kinds) else None
+        return conductor_class(designation, kind)
+
     def summary_tr(self) -> str:
         if self.n_cores is None:
             return "Kesit: " + (self.warnings[-1] if self.warnings else self.status.message_tr)
@@ -171,6 +193,23 @@ class CrossSectionResult:
             else:
                 lines.append(f"Dış kılıf kalınlığı: en ince {sh['t_min_px']:.2f} px, ortalama {sh['t_mean_px']:.2f}, "
                              f"en kalın {sh['t_max_px']:.2f} px (ölçek yok)")
+        cc = self.core_code
+        if cc is not None:
+            lines.append(cc.text_tr())
+        sp = self.six_points()
+        for i, d in enumerate(sp["cores"], start=1):
+            if d and d["mean"] is not None:
+                vals = ", ".join("—" if v is None else f"{v:.2f}" for v in d["values"])
+                lines.append(f"   Damar {i} yalıtımı, 6 nokta (IEC 60811-201 düzeni, {d['unit']}): {vals}; ortalama "
+                             f"{d['mean']:.3f}, en küçük {d['min']:.3f}")
+        if sp["sheath"] and sp["sheath"]["mean"] is not None:
+            d = sp["sheath"]
+            vals = ", ".join("—" if v is None else f"{v:.2f}" for v in d["values"])
+            lines.append(f"Dış kılıf, 6 nokta (IEC 60811-202 düzeni, {d['unit']}): {vals}; ortalama {d['mean']:.3f}, "
+                         f"en küçük {d['min']:.3f}")
+        ccl = self.conductor_class()
+        if ccl.classes:
+            lines.append(ccl.text_tr())
         if self.catalog_matches:
             top = [m for m in self.catalog_matches if m.core_count_ok][:5]
             if top:
@@ -190,7 +229,11 @@ class CrossSectionResult:
                 "cores": [c.as_dict() for c in self.cores],
                 "catalog_matches": [m.as_dict() for m in self.catalog_matches[:20]],
                 "warnings": list(self.warnings), "processing_ms": self.processing_ms, "scale_id": self.scale_id,
-                "sheath": self.sheath}
+                "sheath": self.sheath,
+                "core_code": self.core_code.as_dict() if self.core_code is not None else None,
+                "six_point": self.six_points(),
+                "conductor_class": {"classes": list(self.conductor_class().classes),
+                                    "basis": self.conductor_class().basis, "note": self.conductor_class().note}}
 
 
 # ---------------------------------------------------------------------------

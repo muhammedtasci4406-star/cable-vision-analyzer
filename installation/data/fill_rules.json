@@ -1,0 +1,13 @@
+{
+ "title_tr": "Boru ve kanal doluluk sınırları",
+ "rules": [
+  {"id": "NEC_CH9_T1", "kind": "BORU", "name_tr": "NEC Chapter 9 Tablo 1 (boru)", "limits_pct": {"1": 53, "2": 31, "3+": 40},
+   "source": "NEC Chapter 9 Table 1; aktaran Service Wire 'How Do I Calculate Conduit Fill?'", "url": "https://www.servicewire.com/ServiceWire/Resources/Customer-QA/Conduit-Fill.htm",
+   "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI"},
+  {"id": "IET_GN1_TRUNKING", "kind": "KANAL", "name_tr": "IET Guidance Note 1 kanal (trunking) yer faktörü", "limits_pct": {"1": 45, "2": 45, "3+": 45},
+   "source": "IET Wiring Matters Kasım 2021 'The history of cable capacities for conduit and trunking' ve IET GN1 Ek A (kanal %45)", "url": "https://electrical.theiet.org/wiring-matters/years/2021/88-november-2021/the-history-of-cable-capacities-for-conduit-and-trunking/",
+   "accessed": "2026-12-17", "status": "KAYNAKTAN_AKTARILDI"}
+ ],
+ "bends": {"max_total_deg": 360, "source": "NEC 358.26 (ve diğer boru maddeleri): iki çekme noktası arasında en fazla dört çeyrek dirsek (toplam 360°); aktaran Mike Holt forumu", "url": "https://forums.mikeholt.com/threads/number-of-bends-between-pull-points.2585574/", "accessed": "2026-12-17"},
+ "note_tr": "Türkiye'de Elektrik İç Tesisleri Yönetmeliği'nde bu yüzdeler aranmadı; NEC (ABD) ve IET (Birleşik Krallık) kuralları kaynağıyla gösterilir. IET, eski %40 boru kuralını 'keyfi' bulup kablo faktörü yöntemine geçmiştir; bu hesap kablo faktörü yöntemi değildir."
+}

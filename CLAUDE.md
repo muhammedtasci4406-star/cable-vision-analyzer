@@ -308,3 +308,20 @@
   Doğrulama). Vurguda koyu yazı (koyu temada okunur).
 - Testler: tests/integration/test_v29_pages_ui.py, test_catalog_panel.py v29 testleri; dock testleri sayfa düzenine
   çevrildi. 748 passed / 15 skipped.
+
+## v0.30–v0.32 (17.12.2026): "Birleşik Teknik Analiz" PDF görevleri
+- Kural: PDF'teki sayılar kaynağa karşı kontrol edildi; doğrulanamayan (eşmerkezlilik %70/80, tava %40–60,
+  poliamid/pirinç rakor aralıkları, IEC 60502'ye atfedilen bükme) KODA KONMADI → kullanıcı kuralı / VERİ YOK.
+- v0.30: `calibration/vblock.py` (V-blok eksen kayması, yalnız TOP görünüşte; ≥2 farklı pim çapı regresyonu
+  varsa atlanır; belirsizlik bütçesinde "vblok"), `installation/` (rakor EN 62444 metrik + pano deliği, bükülme
+  yarıçapı üretici kuralları, boru %53/31/40 ve kanal %45 doluluk, 360° dirsek), `line_sizing/transfer.py`
+  (ölçüm → hat hesabı, IEC 60228 uyarısı, R20'den kesit), LineInput.let_through_i2t_a2s (S ≥ √I²t / k).
+  UI: Hat Hesabı "7. Tesisat", tahmin kutusunda rakor/bükme özeti + "Hat hesabına gönder", ölçekte V-blok kutusu.
+- v0.31: `cross_section/core_code.py` (HD 308 S2 3G/3X…), `cross_section/six_point.py` (IEC 60811 6 nokta),
+  `catalog/conductor_class.py` (HD 361 kodundan sınıf + DIN 46228 yüksük notu), `ocr/unwrap.py` (silindir şerit açma).
+- v0.32: `line_sizing/advanced.py` + `data/earth_fault.json`: zs_check (Zs·Ia ≤ U0, R 70/90 °C, Ia MCB üst
+  çarpanı veya elle), rcd_tt_check (RA·IΔn ≤ 50 V), pe_section, harmonic_neutral (%33 üstü nötr akımı),
+  economic_section (basitleştirilmiş; IEC 60287-3-2 tam formül değil), AcceptanceRecord/AcceptanceStore
+  (results/kabul_testleri.sqlite). UI `interface/earthing_panel.py` → "8. Topraklama ve Kabul".
+- Ölçüm sayfası üç sütun: measure_split = [self.tabs, live_center, _scroll(result_column)]; result_column =
+  conformity_panel + est_box + cat_box. reset_layout() → [360, 660, 470].

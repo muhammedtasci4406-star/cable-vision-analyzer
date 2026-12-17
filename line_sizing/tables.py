@@ -258,7 +258,7 @@ class LineTables:
             if h3_pct <= float(b["max_pct"]):
                 return Lookup(float(b["factor"]), f"{tid}: 3. harmonik %{h3_pct:g} → {float(b['factor']):g}", tid)
         return Lookup(None, f"{tid}: 3. harmonik %{h3_pct:g} > %33: kesit nötr akımına göre seçilmeli; "
-                            "bu program hesaplamaz", tid)
+                            "bunun için 8. Topraklama ve Kabul sekmesini kullanın", tid)
 
     # ------------------------------------------------------- gerilim düşümü
     def default_reactance(self) -> float:
