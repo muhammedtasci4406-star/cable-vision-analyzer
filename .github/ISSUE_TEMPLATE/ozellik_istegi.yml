@@ -1,0 +1,20 @@
+name: Özellik isteği / Feature request
+description: Yeni bir özellik veya iyileştirme önerin
+labels: [öneri]
+body:
+  - type: textarea
+    id: ihtiyac
+    attributes:
+      label: İhtiyaç
+      description: Hangi sorunu çözmek istiyorsunuz?
+    validations:
+      required: true
+  - type: textarea
+    id: oneri
+    attributes:
+      label: Önerilen çözüm
+  - type: textarea
+    id: kaynak
+    attributes:
+      label: Standart / kaynak
+      description: Hesap veya katalog verisi içeriyorsa kaynak belgeyi (standart, üretici föyü, sayfa) belirtin.

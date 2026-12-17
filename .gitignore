@@ -1,8 +1,19 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Sanal ortamlar / virtual environments
 .venv/
 venv/
+env/
+
+# Çalışma zamanı verileri (kullanıcıya özel) / runtime data
 logs/*
 !logs/.gitkeep
 results/*
@@ -11,6 +22,30 @@ dataset/*
 !dataset/.gitkeep
 models/*
 !models/.gitkeep
+*.sqlite
+*.sqlite3
+*.db
 *.png.tmp
+
+# Paketleme çıktıları / build output
 build/
 dist/
+Output/
+*.spec.bak
+
+# Arşivler / archives
+*.zip
+*.7z
+*.rar
+
+# Editör ve işletim sistemi / editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Gizli bilgiler / secrets
+.env
+.env.*
